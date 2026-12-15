@@ -33,7 +33,8 @@ function fitStage() {
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
   document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
-  sideLights(Math.floor((vw - w * s) / 2), vh, s);
+  const tkEl = document.querySelector('.ticker'), top = Math.max(0, Math.round(tkEl ? tkEl.getBoundingClientRect().top : (vh - STAGE_H * s) / 2));
+  sideLights(Math.floor((vw - w * s) / 2), top, Math.round((vh - STAGE_H * s) / 2 + STAGE_H * s), s);   // the lights are letterboxed like the stage: from the ticker's top to the stage's bottom
 }
 addEventListener('load', fitStage);                                      // the ticker's final height is known once fonts are in
 
@@ -42,10 +43,10 @@ addEventListener('load', fitStage);                                      // the 
    travels upward while a song plays. The bubbles rise faster than the rainbow and take on its colour as they pass through it. */
 const CAP_LIP = 7;                      // the side caps hang this many stage pixels below the ticker, so they read as separate coved pieces
 const lamps = { on: false, H: 0, tg: 0, lit: 0, last: 0, raf: 0, bubbles: [], glows: [] };
-function sideLights(bar, vh, scale) {
+function sideLights(bar, top, bottom, scale) {
   const tk = (document.querySelector('.ticker') || { offsetHeight: 56 }).offsetHeight, capH = Math.round((tk + CAP_LIP) * scale);
-  const on = bar >= 70, H = Math.max(0, vh - capH), tw = LAMP_TUBE, edge = LAMP_EDGE, gap = LAMP_GAP, lw = Math.min(bar, LAMP_W), fw = lw - 2 * edge - tw - gap;
-  const key = on ? `${bar}x${lw}x${vh}x${capH}` : '';
+  const on = bar >= 70, vh = bottom - top, H = Math.max(0, vh - capH), tw = LAMP_TUBE, edge = LAMP_EDGE, gap = LAMP_GAP, lw = Math.min(bar, LAMP_W), fw = lw - 2 * edge - tw - gap;
+  const key = on ? `${bar}x${lw}x${top}x${vh}x${capH}` : '';
   lamps.on = on;
   for (const id of ['lampL', 'lampR']) $(id).classList.toggle('on', on);
   if (!on) { cancelAnimationFrame(lamps.raf); lamps.raf = 0; return; }
@@ -53,7 +54,7 @@ function sideLights(bar, vh, scale) {
     lamps.key = key; lamps.H = H; lamps.bubbles = []; lamps.glows = [];
     for (const id of ['lampL', 'lampR']) {
       const lamp = $(id), left = id === 'lampL', hasFrost = fw >= 28;
-      lamp.style.width = lw + 'px'; lamp.style[left ? 'left' : 'right'] = (bar - lw) + 'px'; lamp.style[left ? 'right' : 'left'] = 'auto';
+      lamp.style.top = top + 'px'; lamp.style.bottom = 'auto'; lamp.style.height = vh + 'px'; lamp.style.width = lw + 'px'; lamp.style[left ? 'left' : 'right'] = (bar - lw) + 'px'; lamp.style[left ? 'right' : 'left'] = 'auto';
       const tubeX = hasFrost ? (left ? edge + fw + gap : edge) : Math.round((lw - tw) / 2), frostX = left ? edge : edge + tw + gap;
       lamp.style.setProperty('--tx', tubeX + 'px'); lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--fx', frostX + 'px'); lamp.style.setProperty('--fw', fw + 'px');
       lamp.classList.toggle('no-frost', !hasFrost); lamp.style.setProperty('--cap', capH + 'px'); lamp.style.setProperty('--u', scale + 'px');
