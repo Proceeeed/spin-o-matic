@@ -30,11 +30,15 @@ $('loginForm').addEventListener('submit', async (e) => {
   } else { $('loginMsg').textContent = data.msg || 'That did not work.'; $('pin').value = ''; }
 });
 
+let setupInfo = null;
 async function start() {
+  setupInfo = await fetch('api/setup/status').then((r) => r.json()).catch(() => null);
+  if (setupInfo && !setupInfo.pin_set) return showSetup();           // a brand-new install: the first step needs no sign-in
   if (!token) return showLogin('');
   const { status, data } = await host('status');
   if (status !== 200) return;
   $('login').hidden = true; $('app').hidden = false;
+  if (setupInfo && !setupInfo.ready) return showSetup();
   if (data.state === 'running') return showProgress();
   showTab('decks');
 }
@@ -43,8 +47,8 @@ async function start() {
 function showTab(name) {
   [...$('tabs').children].forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   $('progress').hidden = true; clearTimeout(pollTimer);
-  $('decksView').hidden = name !== 'decks'; $('wizard').hidden = name !== 'new';
-  if (name === 'decks') showDecks(); else newDeck();
+  $('decksView').hidden = name !== 'decks'; $('wizard').hidden = name !== 'new'; $('libraryView').hidden = name !== 'library';
+  if (name === 'decks') showDecks(); else if (name === 'library') showLibrary(); else newDeck();
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
@@ -327,5 +331,132 @@ $('progress').addEventListener('click', async (e) => {
     $('pgMsg').textContent = r.msg || '';
   }
 });
+
+/* ---------- the library's health ---------- */
+const VERDICT = {
+  plenty: 'The library has plenty to choose from: every deck should fill, with room to vary.',
+  enough: 'Enough for a deck, but not much choice: decks will share many of the same songs. More music will help.',
+  tight: 'Just enough, with some artists on up to three cards. A few more artists with two songs each would make it comfortable.',
+  small: 'Too small for a full deck. Add more music (at least two songs each from more artists) and let Navidrome scan again. You can still build smaller decks.' };
+function gapRow(label, n, usable, cost) {
+  const pct = Math.round(n * 100 / Math.max(1, usable)), lvl = pct >= 25 ? 'bad' : pct >= 5 ? 'warn' : 'ok';
+  return `<tr class="lvl-${lvl}"><td>${fmt(n)}</td><td><b>${label}</b> · ${pct}%<br><small>${cost}</small></td></tr>`;
+}
+function healthHtml(d) {
+  const acc = (d.accounts || []).length > 1 || d.account ? `<h3>Whose stars, ratings and plays</h3>
+    <p><select id="acct"><option value="">Nobody's (do not use them)</option>${(d.accounts || []).map((a) => `<option ${a === d.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+    <small style="color:var(--dim)"> Navidrome keeps stars, ratings and play counts per account.</small></p><p class="msg" id="acctMsg" role="status"></p>` : '';
+  return `<div class="note verdict lvl-${d.verdict}">${VERDICT[d.verdict] || ''}</div>
+    <p>${fmt(d.usable)} songs by ${fmt(d.artists)} artists can go on a deck (${fmt(d.artists_two)} artists have two or more songs). A full deck is ${d.need} cards; this library can make about ${fmt(d.cards_one)} with one card per artist, or ${fmt(d.cards_three)} with up to three.</p>
+    <h3>Gaps in the tags</h3><div class="report"><table>
+      ${gapRow('No genre', d.no_genre, d.usable, "Can't go on a deck that filters by genre (Goth, Hip-Hop). Decks that don't filter by genre still use them.")}
+      ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck (The 70s) unless MusicBrainz knows the year. The builder asks it when it can.")}
+      ${gapRow('No MusicBrainz id', d.no_id, d.usable, 'Popularity is looked up by artist and title instead: slower, and it can miss songs. Tagging with MusicBrainz Picard or beets fixes it.')}
+    </table></div>
+    <h3>Left out on purpose</h3><p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
+      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them. Podcasts and video are never used.)</small></p><p class="msg" id="xmasMsg" role="status"></p>
+    <h3>Your own listening</h3><p>${fmt(d.starred)} starred · ${fmt(d.rated)} rated · ${fmt(d.played)} played. Used by decks ranked by stars or plays.</p>${acc}
+    ${(d.notes || []).length ? `<div class="note">${esc(d.notes.join(' '))}</div>` : ''}`;
+}
+function wireAccount(box) {
+  const x = box.querySelector('#xmasOff');
+  if (x) x.addEventListener('change', async () => {
+    const { data } = await host('settings', { keep_christmas_off: x.checked });
+    box.querySelector('#xmasMsg').textContent = data.ok ? 'Saved. New builds and previews will follow it.' : (data.msg || 'Could not save.');
+  });
+  const sel = box.querySelector('#acct'); if (!sel) return;
+  sel.addEventListener('change', async () => {
+    const { data } = await host('settings', { navidrome_user: sel.value });
+    box.querySelector('#acctMsg').textContent = data.ok ? 'Saved. New builds and previews will use it.' : (data.msg || 'Could not save.');
+    sources = null;                                                // the builder's counts depend on the account
+  });
+}
+async function showLibrary() {
+  const box = $('libraryView'); box.innerHTML = '<p>Reading the library… this takes a few seconds.</p>';
+  const { status, data } = await host('health');
+  if (status !== 200 || !data.ok) { box.innerHTML = `<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p>`; return; }
+  box.innerHTML = `<h2>The library</h2>${healthHtml(data)}`; wireAccount(box);
+}
+
+/* ---------- first run: PIN, folders, a look at the library, a first deck ---------- */
+let ss = 'pin', ssHealth = null;
+const SETUP_LABELS = { pin: 'Host PIN', music: 'Your music', check: 'The library', deck: 'First deck', done: 'Start' };
+function showSetup() {
+  $('login').hidden = true; $('app').hidden = true; $('setup').hidden = false;
+  const i = setupInfo || {};
+  ss = !i.pin_set ? 'pin' : !(i.music_ok && i.db_ok) ? 'music' : !i.decks ? 'check' : 'done';
+  renderSetup();
+}
+function setupShell(body) {
+  const order = Object.keys(SETUP_LABELS);
+  $('setup').innerHTML = `<h1>Welcome to Spin-O-Matic</h1>
+    <ol class="steps">${order.map((k) => `<li class="${k === ss ? 'on' : order.indexOf(k) < order.indexOf(ss) ? 'done' : ''}">${SETUP_LABELS[k]}</li>`).join('')}</ol>${body}`;
+}
+async function renderSetup() {
+  const i = setupInfo || {};
+  if (ss === 'pin') {
+    setupShell(`<h2>Choose a host PIN</h2><p>The PIN keeps guests out of this page. Anyone on your network can reach it until you set one, so do this first.</p>
+      <form id="sf"><input id="spin" type="password" autocomplete="off" placeholder="PIN (at least 4 characters)" style="min-width:260px"> <button class="btn go" type="submit">Set the PIN</button></form><p class="msg" id="sm"></p>`);
+    $('sf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await fetch('api/setup/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('spin').value }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+      if (!r.token) { $('sm').textContent = r.msg || 'That did not work.'; return; }
+      token = r.token; try { sessionStorage.setItem('hostToken', token); } catch (err) { /* ignore */ }
+      setupInfo = await fetch('api/setup/status').then((x) => x.json()); showSetup();
+    });
+  } else if (ss === 'music') {
+    setupShell(`<h2>Where is your music?</h2>
+      <p>Spin-O-Matic plays your files and reads their details from <b>Navidrome</b>, the free music server, which has to be set up and have scanned your music first.</p>
+      ${i.mpv ? '' : '<div class="note">The music player <b>mpv</b> is not installed on this computer. Install it before the last step.</div>'}
+      ${i.ffmpeg ? '' : '<div class="note">ffmpeg is not installed, so the loudness of songs cannot be measured. Songs will still play.</div>'}
+      <div class="row"><label>Music folder</label><input type="text" id="smusic" placeholder="/home/you/Music" style="flex:1;min-width:300px"></div>
+      <div class="row"><label>Navidrome database</label><input type="text" id="sdb" placeholder="/path/to/navidrome/data/navidrome.db" style="flex:1;min-width:300px"></div>
+      <div class="row"><label>ListenBrainz token</label><input type="password" id="stok" autocomplete="off" placeholder="optional, but needed to rank songs by popularity" style="flex:1;min-width:300px"></div>
+      <small style="color:var(--dim)">Both paths are on the computer that runs the jukebox. A free ListenBrainz token is at listenbrainz.org under Settings. It stays on this computer, in <code>.env</code>.</small>
+      <p><button class="btn go" id="ssave">Check and save</button></p><p class="msg" id="sm" role="status"></p>`);
+    $('ssave').addEventListener('click', async () => {
+      $('sm').textContent = 'Checking…';
+      const { status, data } = await host('setup', { music_path: $('smusic').value, navidrome_db: $('sdb').value, listenbrainz_token: $('stok').value });
+      if (status !== 200 || !data.ok) { $('sm').textContent = (data.problems || [data.msg || 'That did not work.']).join(' '); return; }
+      setupInfo = await fetch('api/setup/status').then((x) => x.json()); ss = 'check'; renderSetup();
+    });
+  } else if (ss === 'check') {
+    setupShell('<h2>A look at your library</h2><p>Reading it… a few seconds.</p>');
+    const { status, data } = await host('health');
+    if (status !== 200 || !data.ok) { setupShell(`<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p><p><button class="btn" id="sback">Back</button></p>`); $('sback').onclick = () => { ss = 'music'; renderSetup(); }; return; }
+    ssHealth = data; setupShell(`<h2>A look at your library</h2>${healthHtml(data)}<p><button class="btn go" id="scont">${i.decks ? 'Continue' : 'Build a first deck'}</button></p>`);
+    wireAccount($('setup'));
+    $('scont').onclick = () => { ss = i.decks ? 'done' : 'deck'; renderSetup(); };
+  } else if (ss === 'deck') {
+    setupShell(`<h2>Your first deck</h2><p>This builds one deck so there is something to see${i.token_set ? ', ranked by what people listen to' : ''}. You can build more, or your own, afterwards.</p>
+      ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so songs cannot be ranked by popularity yet. The deck will be rough; add a token later and rebuild it.</div>'}
+      <p><button class="btn go" id="sbuild">Build it</button></p><p class="msg" id="sm" role="status"></p><div id="sprog"></div>`);
+    $('sbuild').onclick = async () => {
+      $('sbuild').disabled = true;
+      const { status, data } = await host('first-deck');
+      if (status !== 200) { $('sm').textContent = data.msg || 'Could not start the build.'; $('sbuild').disabled = false; return; }
+      setupPoll();
+    };
+  } else {
+    setupShell(`<h2>All set</h2><p>The jukebox is ready to start. This restarts it with your music and the deck.</p><p><button class="btn go" id="sgo">Start the jukebox</button></p><p class="msg" id="sm" role="status"></p>`);
+    $('sgo').onclick = async () => {
+      const { status, data } = await host('finish');
+      if (status !== 200) { $('sm').textContent = data.msg || 'Could not start.'; return; }
+      $('sm').textContent = 'Starting…';
+      const wait = async () => { const st = await fetch('api/state').then((r) => r.json()).catch(() => null); if (st && !st.setup) location.href = './'; else setTimeout(wait, 1500); };
+      setTimeout(wait, 2500);
+    };
+  }
+}
+async function setupPoll() {
+  const { status, data } = await host('status'); if (status !== 200) return;
+  const running = data.state === 'running';
+  $('sprog').innerHTML = `${running ? `<div class="bar"><i></i></div><p>${esc(data.expect || '')}</p>` : ''}<pre class="log">${esc((data.lines || []).join('\n'))}</pre>
+    ${data.state === 'failed' ? '<div class="note">That did not work. The lines above say why.</div><p><button class="btn" id="sretry">Try again</button></p>' : ''}`;
+  const log = $('sprog').querySelector('pre'); if (log) log.scrollTop = log.scrollHeight;
+  if (data.state === 'done') { setupInfo = await fetch('api/setup/status').then((x) => x.json()); ss = 'done'; return renderSetup(); }
+  if (data.state === 'failed') { $('sretry').onclick = () => { ss = 'deck'; renderSetup(); }; return; }
+  setTimeout(setupPoll, 2000);
+}
 
 start();

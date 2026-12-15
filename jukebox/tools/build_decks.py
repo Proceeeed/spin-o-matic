@@ -105,7 +105,7 @@ def rx(s): return re.compile(s, re.I) if s else None
 _holiday = J.config.recipes().get('holiday-cheer')
 XMAS = rx(json.load(open(_holiday)).get('text')) if _holiday else None
 def is_xmas(t, recipe):
-    if t.get('Holiday') or J.SKIPGENRE.search(t.get('Genre') or ''): return True
+    if t.get('Holiday') or J.CHRISTMAS.search(t.get('Genre') or ''): return True
     if song_key(t['Artist'], t['Name']) in {song_key(a, n) for a, n in recipe.get('also', [])}: return True
     return bool(recipe.get('allow_genre') and XMAS and XMAS.search(t['Name'] + ' ' + (t.get('Album') or '')))
 
@@ -121,11 +121,12 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if why is not None: why[reason] += 1
     for tid, t in T.items():
         if only is not None and tid not in only: continue                # a source other than the whole library
-        if not ok(tid, t, allow): no('not music (podcast, video or a skipped genre)'); continue
+        if not ok(tid, t, allow):
+            no('a genre the settings keep off (Christmas and holiday by default)' if J.SKIPGENRE.search((t.get('Genre') or '') + ('; holiday' if t.get('Holiday') else '')) else 'not music (podcast, video, no title or artist)'); continue
         if J.artist_key(t) in NEVER: no('artist blocked from every deck'); continue
         if J.artist_key(t) in exclude_artists: no('artist already on the deck'); continue
         g = t.get('Genre') or ''
-        if t.get('Holiday') and not J.SKIPGENRE.search(g): g += '; holiday'     # so the holiday deck finds it
+        if t.get('Holiday') and not J.CHRISTMAS.search(g): g += '; holiday'     # so the holiday deck finds it
         if ex and ex.search(g): no('genre the recipe excludes'); continue
         if BANNED and song_key(t['Artist'], t['Name']) in BANNED: no("taken off with 86"); continue
         if spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue

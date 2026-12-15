@@ -523,7 +523,8 @@ if (flags.has('preview')) {
     addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'spin-preview') showDeck(e.data.deck, 'preview'); });
     parent.postMessage({ type: 'spin-preview-ready' }, location.origin);
   });
-} else getJSON('decks/index.json').then(async (idx) => {
+} else getJSON('decks/index.json').catch(() => null).then(async (idx) => {
+  if (!idx) { location.replace('builder.html'); return; }          // no decks yet: first run, the builder page sets it up
   deckIndex = idx.decks.slice().sort((a, b) => a.order - b.order);
   let want = flags.get('deck'); try { want = want || localStorage.getItem('jukeboxDeck'); } catch (e) { /* ignore */ }
   let st = null;

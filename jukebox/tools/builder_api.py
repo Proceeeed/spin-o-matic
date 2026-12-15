@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """What the deck builder page needs to know about the library, printed as JSON. Read-only: nothing is written.
 
-  python3 -I tools/builder_api.py sources
+  python3 -I tools/builder_api.py sources | accounts
 
 Gives the Navidrome accounts and which one is read, the playlists with their sizes, how many songs are starred, rated and played,
 and how complete the library's genre, year and MusicBrainz tags are. The playback service runs this, so it stays small.
@@ -31,6 +31,13 @@ def sources():
             'health': B.health()}
 
 
+def accounts():
+    db = J.config.navidrome_db()
+    if not os.path.exists(db): return {'ok': False, 'problems': [f'Navidrome database not found: {db}']}
+    return {'ok': True, 'accounts': [u[1] for u in J.navidrome_users(db)]}
+
+
 if __name__ == '__main__':
-    if cmd == 'sources': print(json.dumps(sources(), ensure_ascii=False))
+    if cmd == 'accounts': print(json.dumps(accounts()))
+    elif cmd == 'sources': print(json.dumps(sources(), ensure_ascii=False))
     else: sys.exit(__doc__)

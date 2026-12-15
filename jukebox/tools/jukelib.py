@@ -10,7 +10,8 @@ UA = 'SpinOMaticDeckBuilder/0.1 (+https://github.com/Proceeeed/spin-o-matic)'
 
 # Alternate versions. Not excluded: the builder only prefers the plain version when the same song has several.
 BAD = re.compile(r'\b(live|remix|mix|demo|skit|intro|outro|interlude|instrumental|karaoke|commentary|radio edit|medley|session|unplugged|acapella|a cappella|rehearsal|take \d+|alternate|alt\.)\b|\(live|\[live', re.I)
-SKIPGENRE = re.compile(r'christmas|holiday', re.I)   # the only genres left out by default (a recipe can allow them)
+CHRISTMAS = re.compile(r'christmas|holiday', re.I)    # what counts as a Christmas song (red strips; the Holiday deck)
+SKIPGENRE = re.compile(config.skip_genres() or r'(?!)', re.I)   # genres kept off decks that do not ask for them (settings: skip_genres; a recipe can allow them)
 # Collections (and live albums): their release date says nothing about when a song first came out.
 COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective', re.I)
 
@@ -163,7 +164,7 @@ def navidrome_tracks(db):
     was_holiday = set()
     if os.path.exists(ITUNES_GENRES):
         with open(ITUNES_GENRES, encoding='utf-8', newline='') as f:
-            was_holiday = {row[0] for row in csv.reader(f) if any(SKIPGENRE.search(x) for x in row[1:])}
+            was_holiday = {row[0] for row in csv.reader(f) if any(CHRISTMAS.search(x) for x in row[1:])}
     con = sqlite3.connect(f'file:{os.path.abspath(db)}?mode=ro', uri=True)
     try:
         rows = con.execute("select m.id, m.path, m.title, m.artist, m.album_artist, m.album, m.compilation, m.year, "
@@ -185,7 +186,7 @@ def navidrome_tracks(db):
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
                   'Kind': KINDS.get(codec, f'{suffix.upper()} audio file'),
                   'Recording': recording or None, 'ArtistMbid': artist_mbid or None, 'Track': track or None,
-                  'Holiday': path in was_holiday or any(SKIPGENRE.search(g) for g in genres)}
+                  'Holiday': path in was_holiday or any(CHRISTMAS.search(g) for g in genres)}
     uid, _ = navidrome_account(db)
     con = _connect(db)
     try:
@@ -220,7 +221,7 @@ def load_library(path):
         if 'video' in k or 'Audible' in k or 'stream' in k: return False
         if not t.get('Name') or not t.get('Artist'): return False
         g = t.get('Genre') or ''
-        if t.get('Holiday') and not SKIPGENRE.search(g): g += '; holiday'
+        if t.get('Holiday') and not CHRISTMAS.search(g): g += '; holiday'
         return not (SKIPGENRE.search(g) and not (allow and allow.search(g)))
     return T, must, excl, ok
 

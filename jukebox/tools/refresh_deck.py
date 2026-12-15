@@ -11,6 +11,7 @@ loudness of any song it has not measured yet.
 Nothing in the live folders changes until the staged deck and its map are complete, so a failed build leaves the old deck working.
 
   --library=PATH   where the songs come from (default: Navidrome's database)
+  --quick          a first look: look up only the 300 artists with the most songs (minutes, not an hour); see build_decks.py --quick
   --lookup         fetch popularity for artists not cached yet (needs LISTENBRAINZ_TOKEN)
   --allow-missing  install even when some songs cannot be mapped (those codes will say "No such selection")
   --db=PATH        Navidrome's navidrome.db (default: the one next to this repository)
@@ -72,7 +73,7 @@ def main():
         for i in ids:
             print(f'== {i}', flush=True)
             if i not in config.recipes(JUKE): sys.exit(f'no recipe: {i}')
-            run(sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), lib, f'--only={i}', f'--out={sd}', *(['--lookup'] if opts.get('lookup') else []))
+            run(sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), lib, f'--only={i}', f'--out={sd}', *(['--quick'] if opts.get('quick') else ['--lookup'] if opts.get('lookup') else []))
             run(sys.executable, '-I', os.path.join(TOOLS, 'map_tracks.py'), f'--decks={sd}', f'--out={st}', f'--only={i}', f'--prior={os.path.join(JUKE, "data", "tracks")}', '--report', *([f"--db={opts['db']}"] if opts.get('db') else []))
             m = json.load(open(os.path.join(st, i + '.json')))
             if m['missing'] and not opts.get('allow-missing'):

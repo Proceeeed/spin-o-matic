@@ -50,6 +50,14 @@ There is no login, so do not expose it to the internet.
   that song from the deck and loads another. (A screen for building and rebuilding decks is planned; today decks are built from the
   command line.)
 
+## First run
+With no music folder or decks set up yet, the jukebox starts in setup mode, and any page you open leads to `builder.html`. It walks through:
+choosing a host PIN, giving the music folder and Navidrome's `navidrome.db` (and, optionally, a ListenBrainz token), a plain-words look
+at your library, and building a first deck. Then it starts the jukebox. Until the PIN is set, anyone on your network can reach the setup.
+The Library tab of the same page shows the same check later: how many songs lack a genre, year or MusicBrainz id and what each gap costs,
+whose stars and ratings to use, and the one rule that keeps songs off the regular decks: Christmas and holiday songs. That rule is a setting
+(`skip_genres` in `personal/settings.json`, or the box on the Library tab); the Holiday deck uses those songs either way.
+
 ## Building your own decks
 Open `builder.html` on the jukebox (or press `111` and tap "Build or change decks"). It asks for the host PIN, which you set as
 `"host_pin"` in `jukebox/personal/settings.json`; with no PIN set the builder stays off. Pick where the songs come from (the whole library,

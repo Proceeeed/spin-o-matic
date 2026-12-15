@@ -4,6 +4,7 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
 
   personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
                             {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
+                            {"skip_genres": "christmas|holiday"}  genres kept off decks that do not ask for them; "" keeps none off
                             {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/genres.json      {"families": {name: regex}}    replaces the pattern of a genre family, for your own genre names
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
@@ -48,6 +49,13 @@ def navidrome_user():
 def host_pin():
     pin = personal('settings.json', {}).get('host_pin', '')
     return str(pin).strip() if isinstance(pin, (str, int)) and not isinstance(pin, bool) else ''
+
+
+def skip_genres():
+    """A regex for genres kept off every deck that does not ask for them. The default keeps Christmas and holiday songs off the
+    regular decks (the Holiday deck asks for them); "" keeps nothing off."""
+    v = personal('settings.json', {}).get('skip_genres', 'christmas|holiday')
+    return v if isinstance(v, str) else 'christmas|holiday'
 
 
 def library_prefix():

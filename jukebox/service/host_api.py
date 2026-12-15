@@ -8,7 +8,7 @@ The builder is for the host, not the guests. It stays OFF until personal/setting
 that lasts 8 hours (kept in memory: a restart logs everyone out). After 5 wrong PINs the login pauses for a minute.
 There is no encryption on a home network's plain http: keep the jukebox off the internet.
 """
-import collections, hmac, json, os, re, secrets, subprocess, sys, tempfile, threading, time
+import collections, hmac, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
@@ -19,6 +19,34 @@ import config, recipe as R
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
 DECKS, TRACKS = os.path.join(JUKE, 'data', 'decks'), os.path.join(JUKE, 'data', 'tracks')
+ENV_FILE = os.path.join(os.path.dirname(JUKE), '.env')
+PIN_MIN = 4
+
+
+def write_env(updates):
+    """Set KEY=value lines in the repo's .env (kept private: mode 600), leaving every other line as it was."""
+    try:
+        with open(ENV_FILE, encoding='utf-8') as f: lines = f.read().splitlines()
+    except FileNotFoundError: lines = []
+    for key, value in updates.items():
+        new = f'{key}={value}'
+        for i, line in enumerate(lines):
+            if line.startswith(key + '='): lines[i] = new; break
+        else: lines.append(new)
+    with open(ENV_FILE + '.tmp', 'w', encoding='utf-8') as f: f.write('\n'.join(lines) + '\n')
+    os.chmod(ENV_FILE + '.tmp', 0o600)
+    os.replace(ENV_FILE + '.tmp', ENV_FILE)
+
+
+def write_settings(patch):
+    """Merge keys into personal/settings.json (the owner's own settings, not in git)."""
+    folder = config.personal_dir(); path = os.path.join(folder, 'settings.json')
+    os.makedirs(folder, exist_ok=True)
+    cur = config.personal('settings.json', {})
+    cur.update(patch)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f: json.dump(cur, f, indent=1)
+    os.chmod(path + '.tmp', 0o600)
+    os.replace(path + '.tmp', path)
 
 
 def run_tool(args, stdin=None, timeout=600):
@@ -56,6 +84,93 @@ class Host:
     def allowed(self, token):
         with self.lock:
             return bool(token) and self.tokens.get(token, 0) > time.time()
+
+    # ---- first run: the setup steps ---------------------------------------------------------------------------------
+    def setup_status(self):
+        """What is still missing for a working jukebox. Public: it only says yes or no, never a path or a key."""
+        music = os.path.expanduser(config.env('MUSIC_PATH'))
+        out = {'pin_set': bool(config.host_pin()), 'music_ok': bool(music) and os.path.isdir(music), 'db_ok': os.path.exists(config.navidrome_db()),
+               'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'decks': os.path.exists(os.path.join(DECKS, 'index.json')),
+               'mpv': bool(shutil.which('mpv')), 'ffmpeg': bool(shutil.which('ffmpeg'))}
+        out['ready'] = out['pin_set'] and out['music_ok'] and out['db_ok'] and out['decks']
+        return 200, {'ok': True, **out}
+
+    def setup_pin(self, pin):
+        """The very first step: choose the host PIN. Only possible while none is set; after that the PIN protects everything."""
+        if config.host_pin(): return 403, {'ok': False, 'msg': 'A host PIN is already set. Sign in with it.'}
+        pin = str(pin or '').strip()
+        if len(pin) < PIN_MIN or len(pin) > 32: return 400, {'ok': False, 'msg': f'The PIN needs at least {PIN_MIN} characters.'}
+        write_settings({'host_pin': pin})
+        return self.login(pin)
+
+    def setup_save(self, music_path, db_path, lb_token):
+        """Check the music folder, the Navidrome database and the ListenBrainz token, then keep them in .env."""
+        problems, notes = [], []
+        music = os.path.abspath(os.path.expanduser(str(music_path or '').strip()))
+        if not str(music_path or '').strip() or not os.path.isdir(music): problems.append('The music folder was not found on the computer that runs the jukebox. Give its full path.')
+        db = os.path.abspath(os.path.expanduser(str(db_path or '').strip()))
+        try:
+            if not os.path.isfile(db): raise OSError
+            con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+            try: songs = con.execute('select count(*) from media_file where missing = 0').fetchone()[0]
+            finally: con.close()
+            if not songs: problems.append('That Navidrome database has no songs yet. Let Navidrome finish scanning the music, then try again.')
+        except (OSError, sqlite3.Error): problems.append('That is not a Navidrome database. It is a file called navidrome.db inside Navidrome\'s data folder.')
+        token = str(lb_token or '').strip()
+        if token and not re.fullmatch(r'[A-Za-z0-9-]{20,64}', token): problems.append('That does not look like a ListenBrainz token (letters, digits and dashes).')
+        if problems: return 400, {'ok': False, 'problems': problems}
+        updates = {'MUSIC_PATH': music, 'NAVIDROME_DB': db}
+        checked = None
+        if token:
+            try:
+                req = urllib.request.Request('https://api.listenbrainz.org/1/validate-token', headers={'Authorization': 'Token ' + token, 'User-Agent': 'SpinOMatic/0.1'})
+                with urllib.request.urlopen(req, timeout=15) as r: checked = bool(json.load(r).get('valid'))
+            except Exception: notes.append('Could not reach ListenBrainz to check the token, so it was saved unchecked.')
+            if checked is False: return 400, {'ok': False, 'problems': ['ListenBrainz says that token is not valid. Copy it again from listenbrainz.org, Settings.']}
+            updates['LISTENBRAINZ_TOKEN'] = token
+        write_env(updates)
+        return 200, {'ok': True, 'songs': songs, 'token_checked': checked, 'notes': notes}
+
+    def first_deck(self):
+        """Build one deck fast so there is something to see; the rest can be built later from the deck list."""
+        recipes = config.recipes(JUKE)
+        if not recipes: return 500, {'ok': False, 'msg': 'No deck recipes were found.'}
+        rid = 'something-for-everyone' if 'something-for-everyone' in recipes else sorted(recipes)[0]
+        quick = bool(config.env('LISTENBRAINZ_TOKEN'))
+        with self.lock:
+            if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']})."}
+            self._start(rid, False, None, quick=quick, allow_missing=True)      # a first look matters more than a few songs without a file
+            self.job['expect'] = ('A few minutes: it looks up the most listened-to artists first. The other decks can be built later.' if quick else
+                                  'A minute or two. Without a ListenBrainz token the songs are not ranked by popularity, so this first deck is rough. Add a token later and rebuild it.')
+        return 200, {'ok': True, 'job': self.status()[1]}
+
+    def finish_setup(self):
+        """Setup is done: start again, so the playback service comes up with the music and decks."""
+        if not os.path.exists(os.path.join(DECKS, 'index.json')): return 409, {'ok': False, 'msg': 'There is no deck yet. Build the first deck first.'}
+        if not shutil.which('mpv'): return 409, {'ok': False, 'msg': 'The music player mpv is not installed on this computer. Install it, then try again.'}
+        threading.Timer(1.0, lambda: os.execv(sys.executable, [sys.executable, '-I', os.path.abspath(sys.argv[0])] + sys.argv[1:])).start()
+        return 200, {'ok': True, 'msg': 'Starting the jukebox.'}
+
+    # ---- the library's health and the account ---------------------------------------------------------------------------
+    def health(self):
+        out, err = run_tool([os.path.join(TOOLS, 'check_library.py'), '--json'], timeout=300)
+        return (200, out) if out else (500, {'ok': False, 'problems': ['Could not read the library.', err]})
+
+    def set_skip(self, keep_off):
+        """Keep Christmas and holiday songs off the regular decks (the default), or let them on every deck."""
+        write_settings({'skip_genres': 'christmas|holiday' if keep_off else ''})
+        return 200, {'ok': True, 'keep_christmas_off': bool(keep_off)}
+
+    def set_account(self, name):
+        """Choose whose stars, ratings and play counts are read ("" for none)."""
+        name = str(name or '').strip()
+        if name:
+            out, err = run_tool([os.path.join(TOOLS, 'builder_api.py'), 'accounts'], timeout=60)
+            names = {a.lower(): a for a in (out or {}).get('accounts', [])}
+            if name.lower() not in names: return 400, {'ok': False, 'msg': 'Navidrome has no account by that name.'}
+            name = names[name.lower()]
+        write_settings({'navidrome_user': name})
+        return 200, {'ok': True, 'account': name}
 
     # ---- the library and a preview ------------------------------------------------------------------------------------
     def sources(self):
@@ -131,9 +246,9 @@ class Host:
             self._start(deck_id, lookup, None)
         return 200, {'ok': True, 'job': self.status()[1]}
 
-    def _start(self, rid, lookup, recipe_file):
+    def _start(self, rid, lookup, recipe_file, quick=False, allow_missing=False):
         """Start refresh_deck.py in the background. The caller holds the lock."""
-        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--lookup'] if lookup else [])
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
                     'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup

@@ -49,3 +49,8 @@ pre.log { max-height: 260px; overflow: auto; margin: 12px 0; padding: 12px; bord
 .bar { height: 8px; border-radius: 4px; background: #2a1f15; overflow: hidden; margin: 10px 0; } .bar i { display: block; height: 100%; width: 40%; background: var(--green); animation: slide 1.4s ease-in-out infinite alternate; }
 @keyframes slide { from { margin-left: 0; } to { margin-left: 60%; } }
 @media (max-width: 900px) { .pv-grid { grid-template-columns: 1fr; } }
+
+.report tr.lvl-bad td:first-child { color: #ff8a8a; } .report tr.lvl-warn td:first-child { color: var(--amber); } .report tr.lvl-ok td:first-child { color: var(--green); }
+.report td small { color: var(--dim); } .report td:first-child { vertical-align: top; }
+.verdict.lvl-plenty { border-color: var(--green); } .verdict.lvl-small { border-color: var(--red); }
+#setup { max-width: 760px; margin: 30px auto; }

@@ -4,13 +4,16 @@
 
 A deck needs 240 cards (two songs each, 480 songs). This counts what the library offers, in plain words, and says what to do
 if it falls short."""
-import sys, os
+import sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jukelib as J
 import build_decks as B
 
 def main():
+    as_json = '--json' in sys.argv
+    real = sys.stdout
+    if as_json: sys.stdout = sys.stderr              # --json: the answer goes to stdout as one JSON object, the text to stderr
     db = next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB)
     if not os.path.exists(db): sys.exit(f'No Navidrome database at {db}. Set NAVIDROME_DB in .env.')
     B.load(db)
@@ -25,8 +28,10 @@ def main():
     years = sum(1 for t in usable.values() if t.get('Year'))
     cards1 = len(B.make_cards(B.pool({'any_genre': True, 'min_listens': 0}), {'min_listens': 0, 'max_per_artist': 1}))
     cards3 = len(B.make_cards(B.pool({'any_genre': True, 'min_listens': 0}), {'min_listens': 0, 'max_per_artist': 3}))
+    no_genre = sum(1 for t in usable.values() if not (t.get('Genre') or '').strip())
+    xmas = sum(1 for t in T.values() if t.get('Holiday'))
     print(f'Songs Navidrome knows:            {len(T):,}')
-    print(f'Songs a deck can use:             {len(usable):,}  (podcasts, video and Christmas songs are kept out)')
+    print(f'Songs a deck can use:             {len(usable):,}  (podcasts and video are never used; genres in the "skip_genres" setting, Christmas by default, are kept off regular decks)')
     print(f'Artists:                          {len(artists):,}  ({two:,} with two or more songs)')
     print(f'Songs with MusicBrainz ids:       {pct(ids)}%  (lets the popularity lookup be fast and exact)')
     print(f'Songs with a year:                {pct(years)}%')
@@ -45,6 +50,13 @@ def main():
     print(f'Playlists:                        {len(pls)}' + ''.join(f'\n  {n}: {len(v["songs"]):,} songs' for n, v in pls.items()))
     for note in dict.fromkeys(J.NOTES): print('NOTE:', note)
     print()
+    verdict = 'plenty' if cards1 >= 2 * B.TOTAL else 'enough' if cards1 >= B.TOTAL else 'tight' if cards3 >= B.TOTAL else 'small'
+    if as_json:
+        real.write(json.dumps({'ok': True, 'songs': len(T), 'usable': len(usable), 'artists': len(artists), 'artists_two': two, 'no_genre': no_genre,
+            'no_year': len(usable) - years, 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
+            'account': uname, 'accounts': [u[1] for u in J.navidrome_users(db)], 'starred': starred, 'rated': rated, 'played': played,
+            'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES))}))
+        return
     if cards1 >= 2 * B.TOTAL:
         print('Good. The library has plenty to choose from: every deck should fill.')
     elif cards1 >= B.TOTAL:

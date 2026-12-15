@@ -23,7 +23,7 @@ class Report(unittest.TestCase):
     def test_every_song_left_out_has_one_reason(self):
         why = collections.Counter()
         got = B.pool({'any_genre': True, 'min_listens': 0}, why=why)
-        self.assertEqual((len(got), dict(why)), (8, {'not music (podcast, video or a skipped genre)': 1}))
+        self.assertEqual((len(got), dict(why)), (8, {'not music (podcast, video, no title or artist)': 1}))
     def test_genre_needed_and_missing(self):
         why = collections.Counter()
         got = B.pool({'min_listens': 0}, why=why)             # no any_genre: a song needs a genre in one of the families

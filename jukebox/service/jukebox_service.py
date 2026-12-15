@@ -18,6 +18,13 @@ API (all JSON; no login by design, the iPad is the only screen):
 
 The deck builder (host only, see host_api.py): off until personal/settings.json has "host_pin".
   POST /api/host/login {pin}       -> {token}; send it as the X-Host-Token header on everything below
+  GET  /api/setup/status           -> what is still missing for a working jukebox (public: only yes/no)
+  POST /api/setup/pin {pin}        -> first run only, while no PIN is set: choose the host PIN
+  GET  /api/host/health            -> the library check in plain numbers
+  POST /api/host/settings {navidrome_user}  -> whose stars, ratings and plays to read
+  POST /api/host/setup {music_path, navidrome_db, listenbrainz_token}  -> check them, keep them in .env
+  POST /api/host/first-deck        -> build one quick deck
+  POST /api/host/finish            -> start again with the music and decks
   GET  /api/host/sources           -> accounts, playlists with sizes, starred / rated / played counts, tag health
   POST /api/host/preview {recipe}  -> the cards a recipe would give and what it left out; writes nothing
   POST /api/host/build {recipe, lookup}  -> saves the recipe as the host's own and builds it in the background (one build at a time)
@@ -483,10 +490,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split('?')[0]
-        if p == '/api/state': return self.send_json(JB.state())
+        if p == '/api/state': return self.send_json(JB.state() if JB else {'setup': True})      # no music or decks yet: the page goes to the setup
+        if p == '/api/setup/status': return self.send_json(HOST.setup_status()[1])
         if p.startswith('/api/host/'):
             if not self.host_ok(): return
-            if p == '/api/host/sources': code, obj = HOST.sources()
+            if p == '/api/host/health': code, obj = HOST.health()
+            elif p == '/api/host/sources': code, obj = HOST.sources()
             elif p == '/api/host/status': code, obj = HOST.status()
             elif p == '/api/host/decks': code, obj = HOST.decks()
             else: return self.send_error(404)
@@ -500,15 +509,21 @@ class Handler(SimpleHTTPRequestHandler):
         try: body = json.loads(self.rfile.read(n) or b'{}')
         except ValueError: return self.send_json({'ok': False, 'msg': 'Bad request'}, 400)
         p = self.path.split('?')[0]
+        if p == '/api/setup/pin': code, obj = HOST.setup_pin(body.get('pin', '')); return self.send_json(obj, code)
         if p.startswith('/api/host/'):
             if p == '/api/host/login': code, obj = HOST.login(body.get('pin', ''))
             elif not self.host_ok(): return
+            elif p == '/api/host/settings': code, obj = HOST.set_skip(bool(body['keep_christmas_off'])) if 'keep_christmas_off' in body else HOST.set_account(body.get('navidrome_user', ''))
+            elif p == '/api/host/setup': code, obj = HOST.setup_save(body.get('music_path'), body.get('navidrome_db'), body.get('listenbrainz_token'))
+            elif p == '/api/host/first-deck': code, obj = HOST.first_deck()
+            elif p == '/api/host/finish': code, obj = HOST.finish_setup()
             elif p == '/api/host/preview': code, obj = HOST.preview(body.get('recipe'))
             elif p == '/api/host/build': code, obj = HOST.build(body.get('recipe'), bool(body.get('lookup')))
             elif p == '/api/host/rebuild': code, obj = HOST.rebuild(body.get('id'), bool(body.get('lookup')))
             elif p == '/api/host/delete': code, obj = HOST.delete(body.get('id'))
             else: return self.send_error(404)
             return self.send_json(obj, code)
+        if JB is None: return self.send_json({'ok': False, 'msg': 'The jukebox is not set up yet.'}, 503)
         if p == '/api/select': ok, msg = JB.select(str(body.get('code', '')).upper())
         elif p == '/api/skip': ok, msg = JB.skip()
         elif p == '/api/pause': ok, msg = JB.toggle_pause()
@@ -520,9 +535,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     global JB, HOST
-    if not MUSIC or not os.path.isdir(MUSIC): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (set it in .env)')
-    JB = Jukebox()
-    HOST = host_api.Host(lambda: JB.deck_id, JB.reload_index)
+    if MUSIC and not os.path.isdir(MUSIC): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (the drive may not be mounted yet: this is retried)')
+    if MUSIC and os.path.exists(os.path.join(DECKS, 'index.json')): JB = Jukebox()
+    else: log('first run: no music folder or no decks yet. Open the builder page (builder.html) to set up.')
+    HOST = host_api.Host(lambda: JB.deck_id if JB else '', JB.reload_index if JB else (lambda: None))
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     srv.daemon_threads = True
     log(f'jukebox on http://0.0.0.0:{PORT}  music={MUSIC}')
