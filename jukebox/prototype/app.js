@@ -29,20 +29,53 @@ function fitStage() {
   sideLights(Math.floor((vw - w * s) / 2), vh);
 }
 
-/* Easter egg: on a screen wider than 16:9 the dark bars at the sides hold Wurlitzer-style bubble tubes: a rainbow that slowly turns, bubbles
-   rising, a chrome rim and a glow. They brighten while a song plays. */
+/* Easter egg: on a screen wider than 16:9 the dark bars at the sides hold Wurlitzer-style lights. Beside the stage is an amber glass tube
+   with single-file bubbles rising from the bottom to the chrome cap at the top; outside it is a frosted white glass lamp lit by a rainbow that
+   travels upward while a song plays. The bubbles rise faster than the rainbow and take on its colour as they pass through it. */
+const CAP_H = 58;                       // the chrome cap at the top of each lamp
+const lamps = { on: false, H: 0, tg: 0, lit: 0, last: 0, raf: 0, bubbles: [], glows: [] };
 function sideLights(bar, vh) {
-  for (const id of ['lampL', 'lampR']) {
-    const lamp = $(id), on = bar >= 70, tw = Math.min(54, Math.floor(bar * 0.5)), n = on ? Math.max(1, Math.min(3, Math.floor(bar / 92))) : 0;
-    lamp.classList.toggle('on', on);
-    if (!on) continue;
-    lamp.style.width = bar + 'px'; lamp.style[id === 'lampL' ? 'left' : 'right'] = '0';
-    lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--h', Math.round(vh * 0.84) + 'px');
-    if (lamp.childElementCount !== n) {
-      lamp.innerHTML = Array.from({ length: n }, (_, t) => `<div class="tube" style="--hue:${t * 70 + (id === 'lampR' ? 35 : 0)}deg">${
-        Array.from({ length: 12 }, () => `<i class="bub" style="--x:${Math.round(Math.random() * 70 + 5)}%;--s:${Math.round(Math.random() * 9 + 6)}px;--t:${(Math.random() * 6 + 6).toFixed(1)}s;--d:-${(Math.random() * 12).toFixed(1)}s"></i>`).join('')}</div>`).join('');
+  const on = bar >= 70, H = Math.max(0, vh - CAP_H), tw = 34, edge = 10, gap = 10, fw = bar - 2 * edge - tw - gap;
+  const key = on ? `${bar}x${vh}` : '';
+  lamps.on = on;
+  for (const id of ['lampL', 'lampR']) $(id).classList.toggle('on', on);
+  if (!on) { cancelAnimationFrame(lamps.raf); lamps.raf = 0; return; }
+  if (lamps.key !== key) {
+    lamps.key = key; lamps.H = H; lamps.bubbles = []; lamps.glows = [];
+    for (const id of ['lampL', 'lampR']) {
+      const lamp = $(id), left = id === 'lampL', hasFrost = fw >= 28;
+      lamp.style.width = bar + 'px'; lamp.style[left ? 'left' : 'right'] = '0'; lamp.style[left ? 'right' : 'left'] = 'auto';
+      const tubeX = hasFrost ? (left ? edge + fw + gap : edge) : Math.round((bar - tw) / 2), frostX = left ? edge : edge + tw + gap;
+      lamp.style.setProperty('--tx', tubeX + 'px'); lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--fx', frostX + 'px'); lamp.style.setProperty('--fw', fw + 'px');
+      lamp.classList.toggle('no-frost', !hasFrost); lamp.style.setProperty('--cap', CAP_H + 'px');
+      lamp.innerHTML = '<div class="cap"></div><div class="frost"><i class="glow"></i></div><div class="tube"></div>';
+      const glow = lamp.querySelector('.glow'), tube = lamp.querySelector('.tube');
+      glow.style.backgroundSize = `100% ${H}px`; lamps.glows.push(glow);
+      const n = Math.max(3, Math.round(H / 95));
+      for (let i = 0; i < n; i++) {
+        const el = document.createElement('i'); el.className = 'bub'; tube.appendChild(el);
+        lamps.bubbles.push({ el, u: i / n + Math.random() * 0.05, size: 10 + Math.random() * 8, k: 0.85 + Math.random() * 0.3, sway: Math.random() * 6.28 });
+      }
     }
   }
+  if (!lamps.raf) { lamps.last = performance.now(); lamps.raf = requestAnimationFrame(lampFrame); }
+}
+function lampFrame(now) {
+  const dt = Math.min(0.05, (now - lamps.last) / 1000); lamps.last = now;
+  const target = document.body.classList.contains('lit') ? 1 : 0, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  lamps.lit += (target - lamps.lit) * Math.min(1, dt * 2.5);
+  if (!still) lamps.tg = (lamps.tg + dt * 0.045 * lamps.lit) % 1;            // the rainbow travels up, slowly, and only while a song plays
+  const H = lamps.H, speed = still ? 0 : 0.16 + 0.12 * lamps.lit;           // the bubbles rise a good deal faster than that
+  for (const g of lamps.glows) g.style.backgroundPosition = `0 ${-lamps.tg * H}px`;
+  for (const b of lamps.bubbles) {
+    b.u += dt * speed * b.k;
+    if (b.u > 1) { b.u -= 1; b.size = 10 + Math.random() * 8; b.k = 0.85 + Math.random() * 0.3; }
+    const y = -b.size + b.u * (H + b.size), g = 1 - Math.min(1, Math.max(0, y / H)), hue = ((g + lamps.tg) % 1) * 360;
+    b.el.style.width = b.el.style.height = b.size + 'px'; b.el.style.marginLeft = -b.size / 2 + 'px';
+    b.el.style.transform = `translate(${Math.sin(b.sway + y / 60) * 2}px, ${-y}px)`;
+    b.el.style.setProperty('--c', `hsl(${hue.toFixed(0)} ${(18 + 77 * lamps.lit).toFixed(0)}% ${(76 - 14 * lamps.lit).toFixed(0)}%)`);
+  }
+  lamps.raf = still ? 0 : requestAnimationFrame(lampFrame);
 }
 fitStage(); addEventListener('resize', fitStage); addEventListener('orientationchange', fitStage);
 const book = $('book'), dots = $('dots');

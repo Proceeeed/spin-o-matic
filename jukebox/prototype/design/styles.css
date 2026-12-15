@@ -144,7 +144,7 @@ body {
 
 /* ---------- Vignette: dark corners over everything below the now-playing bar (--tk = ticker height, set in JS) ---------- */
 .vignette {
-  position: fixed; left: 0; right: 0; bottom: 0; top: var(--tk, 56px); z-index: 45; pointer-events: none;
+  position: absolute; left: 0; right: 0; bottom: 0; top: var(--tk, 56px); z-index: 45; pointer-events: none;      /* inside the stage only: never over the side lights */
   background:
     radial-gradient(ellipse 60% 55% at 50% 42%, rgba(255,248,230,.16), rgba(255,248,230,.07) 55%, transparent 85%),   /* soft lift in the middle */
     radial-gradient(ellipse 85% 80% at 50% 50%, transparent 37%, rgba(0,0,0,.26) 62%, rgba(0,0,0,.6) 100%);
@@ -319,29 +319,21 @@ body.too-narrow #rotate { display: flex; }
 .admin-confirm[hidden] { display: none; }
 .admin-link { display: block; padding: 14px 8px 4px; text-align: center; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; text-decoration: none; }
 
-/* ---------- Easter egg: bubble tubes in the bars beside the stage on a screen wider than 16:9 ---------- */
-.lamp { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; align-items: center; justify-content: center; gap: 22px; pointer-events: none; opacity: .38; transition: opacity .8s; }
-.lamp.on { display: flex; }
-body.lit .lamp { opacity: 1; }
-.tube {
-  position: relative; width: var(--tw, 54px); height: var(--h, 600px); overflow: hidden; border-radius: 16px;
-  background: linear-gradient(180deg, #ff3b30 0%, #ff9500 20%, #ffd60a 38%, #34c759 55%, #0a84ff 75%, #bf5af2 100%);
-  box-shadow: 0 0 0 3px #b9c1c8, 0 0 0 5px #3a4047, 0 0 26px 6px rgba(255,170,60,.45);
-  animation: hue 26s linear infinite;
-}
-.tube::before {                                  /* the colour fades to dark at both ends */
-  content: ""; position: absolute; inset: 0; z-index: 2;
-  background: linear-gradient(180deg, rgba(5,5,6,.75), transparent 24%, transparent 76%, rgba(5,5,6,.75));
-}
-.tube::after {                                   /* the glass: a bright streak on the left, shade on the right */
-  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit;
-  background: linear-gradient(90deg, rgba(255,255,255,.6) 0 9%, rgba(255,255,255,.12) 16%, transparent 34% 66%, rgba(0,0,0,.45) 100%);
-}
-.bub {
-  position: absolute; z-index: 1; bottom: -24px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(255,255,255,.4) 45%, rgba(255,255,255,.08) 72%);
-  animation: rise var(--t, 8s) linear var(--d, 0s) infinite;
-}
-@keyframes rise { 0% { transform: translate(0, 0); opacity: 0; } 8% { opacity: 1; } 50% { transform: translate(6px, calc(var(--h, 600px) * -.5)); } 92% { opacity: 1; } 100% { transform: translate(-4px, calc(var(--h, 600px) * -1.05)); opacity: 0; } }
-@keyframes hue { from { filter: hue-rotate(var(--hue, 0deg)); } to { filter: hue-rotate(calc(var(--hue, 0deg) + 360deg)); } }
-@media (prefers-reduced-motion: reduce) { .tube, .bub { animation: none; } }
+/* ---------- Easter egg: Wurlitzer-style lights in the bars beside the stage on a screen wider than 16:9 ----------
+   An amber glass tube (single-file bubbles, full height, stopping at the chrome cap) and, outside it, a frosted white glass lamp that a
+   travelling rainbow lights while a song plays. app.js moves the bubbles and the rainbow. */
+.lamp { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; pointer-events: none; }
+.lamp.on { display: block; }
+.lamp .cap { position: absolute; left: 0; right: 0; top: 0; height: var(--cap, 58px); z-index: 3; background: var(--chrome); border-bottom: 3px solid #e4e8eb; box-shadow: 0 4px 8px rgba(0,0,0,.55); }
+.lamp .tube, .lamp .frost { position: absolute; top: var(--cap, 58px); bottom: 0; overflow: hidden; box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047; }
+.lamp .tube { left: var(--tx); width: var(--tw, 34px); background: linear-gradient(90deg, #4a2200 0%, #b85f00 16%, #ffb040 40%, #ffdc90 50%, #ff9a1a 66%, #6a3300 100%); }
+.lamp .tube::after { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, rgba(255,255,255,.45) 0 8%, transparent 22% 72%, rgba(0,0,0,.4) 100%); }
+.bub { position: absolute; bottom: 0; left: 50%; z-index: 1; border-radius: 50%; will-change: transform;
+  background: radial-gradient(circle at 35% 30%, #fff, var(--c, #ffe9b0) 52%, rgba(0,0,0,.35) 100%); box-shadow: 0 0 6px var(--c, #ffe9b0); }
+.lamp .frost { left: var(--fx); width: var(--fw); background: linear-gradient(90deg, #cfd4d9, #fff 32%, #f3f5f7 68%, #c4cacf); }
+.lamp.no-frost .frost { display: none; }
+.lamp .glow { position: absolute; inset: 0; mix-blend-mode: multiply; opacity: .06; transition: opacity 1s;
+  background-image: linear-gradient(180deg, hsl(0 95% 58%), hsl(60 95% 55%), hsl(120 80% 50%), hsl(180 90% 52%), hsl(240 90% 62%), hsl(300 85% 58%), hsl(360 95% 58%)); background-repeat: repeat-y; }
+body.lit .lamp .glow { opacity: .92; }
+.lamp .frost::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.55) 0 10%, rgba(255,255,255,.12) 24% 70%, rgba(0,0,0,.18) 100%); }
+body.lit .lamp .frost { box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047, 0 0 26px 4px rgba(255,255,255,.28); }
