@@ -1,7 +1,9 @@
-# Jukebox
+# Spin-O-Matic
 
-A wall-box jukebox for the music you already own. Guests pick songs from printed title strips on an iPad or phone, with no
-account and no setup, and the computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
+**A curated jukebox for the music you own.**
+
+A wall-box jukebox for the music you already own. Guests pick from a small, curated slice of your collection, on printed
+title strips on an iPad or phone, by strip and code, with no search, no account and no setup. The computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
 
 This is an early release, made for people comfortable with a command line.
 
