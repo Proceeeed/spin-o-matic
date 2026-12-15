@@ -278,8 +278,15 @@ body {
   .ticker.is-playing .brand { filter: drop-shadow(1px 0 0 #eef1f3) drop-shadow(-1px 0 0 #eef1f3) drop-shadow(0 1px 0 #eef1f3) drop-shadow(0 -1px 0 #eef1f3)
     drop-shadow(0 0 6px rgba(60,235,95,.8)) drop-shadow(0 0 14px rgba(60,235,95,.45)); }
   .ticker.is-playing .logo { background: linear-gradient(180deg, #d9ffd2 0%, #52e36a 40%, #159a35 85%, #0a6a22 100%); }
-  /* The letter keys keep their size and the margins grow as a deck has fewer letters, so the keys stay centred (--kn is the number of keys). */
-  .letters { grid-template-columns: repeat(var(--kn, 24), calc((100% - 23 * 7px) / 24)); justify-content: center; }
+  /* The keys keep their size and the margins grow as a deck has fewer letters, so the keypad stays centred (--kn is the number of letter keys).
+     --kw is the width of one letter key on a full 24-key row. The number row (the arrows and keys 1 to 10) is never narrower than its own
+     keys, and otherwise matches the letter row, so the two rows line up as closely as the keys allow. With a single spread there is
+     nothing to page through, so the arrows go and the row is just keys 1 to 10. */
+  .keyblock { --kw: calc((100% - 23 * 7px) / 24); }
+  .letters { grid-template-columns: repeat(var(--kn, 24), 1fr); justify-self: center; width: calc(var(--kn, 24) * var(--kw) + (var(--kn, 24) - 1) * 7px); }
+  .numbers { --nn: 12; grid-template-columns: repeat(var(--nn), 1fr); justify-self: center;
+    width: max(calc(var(--kn, 24) * var(--kw) + (var(--kn, 24) - 1) * 7px), calc(var(--nn) * var(--kw) + (var(--nn) - 1) * 7px)); }
+  .numbers.no-arrows { --nn: 10; } .numbers.no-arrows .nav { display: none; }
   .pp { position: absolute; right: 8.333%; top: calc(50% + env(safe-area-inset-top) / 2); transform: translate(50%, -50%); }            /* centred in column 6, outside the black bar */
   .pp:active:not([disabled]) { transform: translate(50%, -50%) scale(.93); }
 /* ---------- Not a landscape screen: a notice, nothing else. Spin-O-Matic is for landscape screens (a spread of two pages). ---------- */

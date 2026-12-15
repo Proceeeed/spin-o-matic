@@ -268,7 +268,7 @@ function syncKeys() {
 /* ---------- keypad ---------- */
 function buildKeypad() {
   $('letters').innerHTML = [...new Set(LETTERS.map((L) => L[0]))].map((L) => `<button class="key" data-base="${L}" data-letter="${L}">${L}</button>`).join('');
-  $('letters').style.setProperty('--kn', new Set(LETTERS.map((L) => L[0])).size);          // the keypad centres itself around the keys it has
+  $('keypad').style.setProperty('--kn', new Set(LETTERS.map((L) => L[0])).size);          // the keypad centres itself around the keys it has
   $('numkeys').innerHTML = Array.from({ length: 10 }, (_, i) => `<button class="key" data-num="${i + 1}">${i + 1}</button>`).join('');
 }
 function setPending(L) {
@@ -473,7 +473,7 @@ function showDeck(d, id, { announce, keepPage } = {}) {
   LETTERS = d.letters; deck = d.records; deckId = id; deckName = d.name; deckStamp = seenStamp;
   if (!flags.has('preview')) { try { localStorage.setItem('jukeboxDeck', id); } catch (e) { /* private mode: not remembered */ } }
   recent.length = 0; setPending(null);
-  buildKeypad(); buildPages(); showPage(at ? Math.max(0, pageOfLetter(at)) : 0); syncQueuedMarks(); updateTicker();
+  buildKeypad(); buildPages(); $('numbers').classList.toggle('no-arrows', pages.length <= 2); showPage(at ? Math.max(0, pageOfLetter(at)) : 0); syncQueuedMarks(); updateTicker();
   if (announce) toast(`Loaded: ${d.name}`);
 }
 
