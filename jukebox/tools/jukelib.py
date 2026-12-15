@@ -173,8 +173,9 @@ def navidrome_tracks(db):
                            "where m.missing = 0 and m.path like ?", (config.library_prefix() + '%',)).fetchall()
     finally:
         con.close()
-    T = {}
+    T, paths = {}, {}
     for id_, path, title, artist, aa, album, comp, year, first, rate, suffix, codec, tags, recording, artist_mbid, track in rows:
+        paths[id_] = path
         tags = json.loads(tags or '{}')
         genres = [g['value'] for g in tags.get('genre', [])]
         collection = comp or COLLECTION.search(album or '') or any(x['value'] in ('compilation', 'live') for x in tags.get('releasetype', []))
@@ -190,9 +191,14 @@ def navidrome_tracks(db):
     try:
         ann = {r[0]: r[1:] for r in con.execute("select item_id, play_count, rating, starred from annotation where item_type = 'media_file' and user_id = ?", (uid,))} if uid else {}
     finally: con.close()
+    imported = config.personal('imported_ratings.json', {})        # {path: stars}: ratings brought in from elsewhere, for songs the account has not rated
+    imported_plays = config.personal('imported_plays.json', {})   # {path: plays}: earlier listening (iTunes), added to the account's own
     for id_, t in T.items():
         plays, rating, starred = ann.get(id_, (0, 0, 0))
-        t['Plays'], t['Rating'], t['Starred'] = plays or 0, rating or 0, bool(starred)       # this account's own signals; rating is 0 to 5
+        t['PlaysImported'] = imported_plays.get(paths.get(id_), 0)
+        t['Plays'], t['Rating'], t['Starred'] = (plays or 0) + t['PlaysImported'], rating or 0, bool(starred)       # this account's own signals; rating is 0 to 5
+        t['RatingFrom'] = 'navidrome' if rating else ''
+        if not rating and paths.get(id_) in imported: t['Rating'], t['RatingFrom'] = imported[paths[id_]], 'imported'
     tidy(T)
     return T
 
