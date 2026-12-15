@@ -12,8 +12,8 @@ This is an early release, made for people comfortable with a command line.
 - Python 3, `mpv`, `ffmpeg` and `curl`
 - [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music
 - A free [ListenBrainz](https://listenbrainz.org/) account, for its user token (song popularity)
-- Enough music: each deck holds 480 songs from a few hundred artists. Smaller libraries are not handled yet, and the build stops
-  with "only N cards".
+- Enough music: each deck holds 480 songs, two per card on 240 cards, from a few hundred artists. Step 1 below tells you whether
+  your library is big enough, in plain words, before anything long runs.
 
 ## Install
 ```
@@ -21,9 +21,11 @@ git clone <this repository> ~/jukebox
 cd ~/jukebox
 cp .env.example .env                                   # then fill it in
 
-python3 -I jukebox/tools/build_decks.py --lookup       # build the decks (first time: 51 minutes for 29,000 songs)
-python3 -I jukebox/tools/map_tracks.py                 # match each song to its file
-python3 -I jukebox/tools/measure_loudness.py           # even out the volume (first time: about 15 minutes)
+python3 -I jukebox/tools/check_library.py              # 1. can your library fill the decks? (a few seconds, no network)
+python3 -I jukebox/tools/build_decks.py --quick        # 2. optional: one first deck in about 5 minutes (29,000 songs), to see it working
+python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (first time: 51 minutes for 29,000 songs)
+python3 -I jukebox/tools/map_tracks.py                 # 4. match each song to its file
+python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume (first time: about 15 minutes)
 ```
 
 Start it, and have it start with the computer:

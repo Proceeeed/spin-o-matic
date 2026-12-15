@@ -206,12 +206,18 @@ def get_json(url, auth=False, gap=1.1, retries=5, post=None):
 # ---------- popularity by MusicBrainz id (ListenBrainz: plays by everyone who uses it, never the owner's) ----------
 LB = 'https://api.listenbrainz.org/1/popularity/'
 
-def lookup_popularity(tracks):
+def lookup_popularity(tracks, max_artists=None):
     """Fetch what is not cached yet for these library songs: a count for each recording id, and each artist id's top songs.
-    Only successful answers are cached, so a failed call is tried again next time."""
+    Only successful answers are cached, so a failed call is tried again next time.
+    max_artists: look up only the artists with the most songs in the library (a quick first look; the rest wait for a full run)."""
     by_rec, by_artist = cache().setdefault('by_recording', {}), cache().setdefault('by_artist', {})
     ids = sorted({t['Recording'] for t in tracks if t.get('Recording')} - set(by_rec))
     artists = sorted({t['ArtistMbid'] for t in tracks if t.get('ArtistMbid')} - set(by_artist))
+    if max_artists:
+        size = {}
+        for t in tracks:
+            if t.get('ArtistMbid'): size[t['ArtistMbid']] = size.get(t['ArtistMbid'], 0) + 1
+        artists = sorted(artists, key=lambda a: -size[a])[:max_artists]
     print(f'  popularity: looking up {len(ids)} recordings and {len(artists)} artists...', flush=True)
     for n in range(0, len(ids), 1000):
         rows = get_json(LB + 'recording', auth=True, gap=0.4, post={'recording_mbids': ids[n:n + 1000]})

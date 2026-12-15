@@ -20,15 +20,18 @@ Run from jukebox/:
   python3 -I tools/build_decks.py [--only=id] [--report] [--lookup]        (songs come from Navidrome)
 --out=DIR writes the decks somewhere else (refresh_deck.py builds into a staging folder first).
 --report prints the picks without writing.  --lookup fetches popularity for pool artists not cached yet (needs the token).
+--quick builds only the first deck, from a quick look-up of the 300 artists with the most songs (minutes, not an hour): a first look
+while the full run is still to come.  Run check_library.py first to see whether the library can fill the decks.
 """
-import sys, os, re, math, json, collections
+import sys, os, re, math, json, collections, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jukelib as J
 
 ROOT = os.path.join(HERE, '..')
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
-REPORT, LOOKUP = '--report' in sys.argv, '--lookup' in sys.argv
+QUICK = '--quick' in sys.argv
+REPORT, LOOKUP = '--report' in sys.argv, '--lookup' in sys.argv or QUICK
 ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), None)
 OUT_DIR = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--out=')), os.path.join(ROOT, 'data', 'decks'))
 
@@ -155,7 +158,7 @@ def make_cards(songs, r):
             (tb, B) = rest[0]
             uniq = [x for x in uniq if x[0] not in (ta, tb)]
             cards.append({'fam': J.family(A.get('Genre')) or 'other', 'score': score(ta, A) + score(tb, B),
-                          'artists': {a}, 'A': A, 'B': B, 'tidA': ta})
+                          'artists': {a}, 'A': A, 'B': B, 'tidA': ta, 'tidB': tb})
             made += 1
         if split and not made and len(uniq) == 1: singles.append(uniq[0])
     singles.sort(key=lambda x: score(*x), reverse=True)           # two one-song artists share a card: a two-artist split
@@ -196,9 +199,13 @@ def year_of(c):
         if A.get('First'):                                   # already in the song's tags: nothing to look up
             c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or A['First']
             return c['year']
-        cand = [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year')]
+        cand = [A.get('Year')] if QUICK else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year')]      # a quick look trusts the tag year
         c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min((y for y in cand if y and 1900 <= y <= 2026), default=None)
     return c['year']
+
+def hash_order(key):
+    """A fixed, even-handed shuffle for ties, so a tie never means 'first in the alphabet'."""
+    return hashlib.sha1(str(key).encode()).hexdigest()
 
 def pick_top(cards, need, r):
     yrs = r.get('years')
@@ -268,7 +275,7 @@ def build(r):
     BANNED = banned_for(r['id'])
     print(f"\n== {r['name']}", flush=True)
     # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
-    if LOOKUP: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
+    if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
     songs = pool(r)
     cards = every_card(songs) if r.get('include_all') else make_cards(songs, r)
     main = cards[:TOTAL] if r.get('include_all') else pick_decades(cards, TOTAL, r['decade_cap']) if r.get('decade_cap') else pick_families(cards, TOTAL) if r.get('quotas') == 'families' else pick_top(cards, min(r.get('main_max', TOTAL), TOTAL), r)
@@ -278,13 +285,26 @@ def build(r):
         f = r.get('filler', {})
         fr = {'genre': f.get('genre'), 'min_listens': f.get('min_listens', MIN_LISTENS)}
         used = set().union(*[c['artists'] for c in main]) if main else set()
-        if LOOKUP: lookup_missing(pool({**fr, 'min_listens': 0}, used), False)
+        if LOOKUP and not QUICK: lookup_missing(pool({**fr, 'min_listens': 0}, used), False)
         fsongs = pool(fr, used)
         extra = pick_families(make_cards(fsongs, fr), need)
         if len(extra) < need and f.get('genre'):          # the filler genre ran dry: finish with the all-purpose mix
             used |= set().union(*[c['artists'] for c in extra]) if extra else set()
             fr2 = {'min_listens': MIN_LISTENS}
             extra += pick_families(make_cards(pool(fr2, used), fr2), need - len(extra))
+        if len(extra) < need:        # still short: less-known songs fill the rest, so a small or obscure library still gets a deck
+            before = len(extra)
+            used |= set().union(*[c['artists'] for c in extra]) if extra else set()
+            for per in (1, 3):           # first one card per artist, then up to three
+                fr3 = {'min_listens': 0, 'any_genre': True, 'max_per_artist': per}
+                taken = {x for c in main + extra for x in (c['tidA'], c.get('tidB'))}
+                songs3 = pool(fr3, used if per == 1 else frozenset())
+                size = collections.Counter(J.artist_key(t) for _, t in songs3)      # an artist with many songs here is likely a favorite
+                more = sorted(make_cards(songs3, fr3), key=lambda c: (-c['score'], -size[J.artist_key(c['A'])],
+                                                                      hash_order(J.artist_key(c['A']))))
+                extra += [c for c in more if c['tidA'] not in taken and c.get('tidB') not in taken][:need - len(extra)]
+                if len(extra) >= need: break
+            print(f'  short on well-known songs: {len(extra) - before} cards filled with less-known ones')
         for c in extra: c['kind'] = 'filler'
         main += extra
         print(f'  pool gave {len(main) - len(extra)} cards; {len(extra)} filler')
@@ -309,18 +329,22 @@ def main():
     if LOOKUP and not J.token():
         sys.exit('LISTENBRAINZ_TOKEN is not set in .env. Popularity lookups need it (free: listenbrainz.org, Settings).')
     load(args[0] if args else J.NAVIDROME_DB)
-    if LOOKUP: J.lookup_popularity(list(T.values())); _best.clear()
+    if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
     recipes = sorted((json.load(open(f)) for f in J.config.recipes().values()), key=lambda r: r.get('order', 99))
     index = []
+    if QUICK: recipes = recipes[:1]
     for r in recipes:
         if ONLY and r['id'] != ONLY: continue
         recs = build(r)
-        if len(recs) != TOTAL: sys.exit(f"{r['id']}: only {len(recs)} cards, not {TOTAL}")
+        if len(recs) != TOTAL:
+            sys.exit(f"{r['id']}: only {len(recs)} cards of the {TOTAL} a deck needs. The library is too small or too thin for it: "
+                     "run  python3 -I jukebox/tools/check_library.py  to see what is missing.")
         index.append({'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'order': r.get('order', 99)})
         if not REPORT:
             put_json(os.path.join(OUT_DIR, r['id'] + '.json'),
                      {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS, 'records': recs}, ensure_ascii=False, indent=1)
     if not REPORT and not ONLY:
+        if QUICK: print('\nA first deck only. Run the full build (build_decks.py --lookup) for the rest.')
         put_json(os.path.join(OUT_DIR, 'index.json'), {'default': recipes[0]['id'], 'decks': index}, indent=1)
         print('\nwrote', len(index), 'decks and decks/index.json')
 
