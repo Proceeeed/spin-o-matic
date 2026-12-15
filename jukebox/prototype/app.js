@@ -19,9 +19,13 @@ const $ = (id) => document.getElementById(id);
 /* The stage: the page is drawn at a fixed size (768 px high; 1024 to 1365 wide, following the screen's shape between 4:3 and 16:9)
    and scaled to fit, with dark bars where the screen is a different shape. A portrait or near-square screen gets a notice instead. */
 const STAGE_H = 768;
+// Side lights (the 111 window has the button): auto = wherever the screen is wider than 16:9 (always there on wide screens), on = on any screen (the picture shrinks to make room).
+let lampMode = 'auto';
+try { lampMode = localStorage.getItem('jukeboxLights') === 'on' ? 'on' : 'auto'; } catch (e) { /* not remembered */ }
+if (location.search.includes('preview')) lampMode = 'auto';             // the builder's preview frame never shrinks
 function fitStage() {
   const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
-  const forced = location.search.includes('lamps');                      // ?lamps shows the side lights even on a screen with no bars (to try them)
+  const forced = lampMode === 'on' || location.search.includes('lamps');   // on: show the side lights even where the screen has no bars (the picture shrinks)
   const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H) * (forced ? 0.72 : 1), app = $('app');
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
@@ -540,6 +544,14 @@ function openAdmin() {
   $('admin').hidden = false; $('adminList').scrollTop = 0;
 }
 const closeAdmin = () => { $('admin').hidden = true; };
+const LAMP_LABEL = { auto: 'SIDE LIGHTS: ON WIDE SCREENS (TAP TO SHOW ON ANY SCREEN)', on: 'SIDE LIGHTS: ON ANY SCREEN (TAP TO GO BACK)' };
+const showLampMode = () => { $('lampsBtn').textContent = LAMP_LABEL[lampMode]; };
+$('lampsBtn').addEventListener('click', () => {
+  lampMode = lampMode === 'on' ? 'auto' : 'on';
+  try { localStorage.setItem('jukeboxLights', lampMode); } catch (e) { /* not remembered */ }
+  showLampMode(); fitStage();
+});
+showLampMode();
 $('adminList').addEventListener('click', (e) => {
   const row = e.target.closest('.deck-row'); if (!row) return;
   wanted = deckIndex.find((d) => d.id === row.dataset.id);

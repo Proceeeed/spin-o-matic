@@ -317,7 +317,7 @@ body.too-narrow #rotate { display: flex; }
 .admin-btn.go { background: linear-gradient(180deg, #b9f3c2, #6fd884); }
 .admin-btn:active { transform: translateY(2px); }
 .admin-confirm[hidden] { display: none; }
-.admin-link { display: block; padding: 14px 8px 4px; text-align: center; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; text-decoration: none; }
+.admin-link { display: block; width: 100%; border: 0; background: none; cursor: pointer; padding: 14px 8px 4px; text-align: center; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; text-decoration: none; }
 
 /* ---------- Easter egg: Wurlitzer-style lights in the bars beside the stage on a screen wider than 16:9 ----------
    An amber glass tube (single-file bubbles, full height, stopping at the chrome cap) and, outside it, a frosted white glass lamp that a
