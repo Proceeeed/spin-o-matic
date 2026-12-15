@@ -171,7 +171,7 @@ function stepSource() {
 /* 2. Filters */
 const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);
 function genrePicker() {
-  const gs = (m.genreAll ? sources.genres_all : sources.genres) || [];
+  const gs = [...((m.genreAll ? sources.genres_all : sources.genres) || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));   // alphabetical
   if (!gs.length) return '';
   const list = gs.map((g) => `<label class="pick gp" data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" data-f="genrePick" value="${esc(g.name)}" ${m.genrePick.includes(g.name) ? 'checked' : ''}>${esc(g.name)} <small style="color:var(--dim)">${fmt(g.songs)}${m.genreAll && !g.first ? ', not a first genre' : ''}${g.hidden ? ', kept off regular decks by your settings' : ''}</small></label>`).join('');
   return `<div class="row" style="align-items:flex-start"><label>Genres in your library</label><div style="flex:1;min-width:260px">
