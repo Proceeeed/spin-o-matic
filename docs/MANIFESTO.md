@@ -1,4 +1,4 @@
-# The Jukebox Manifesto
+# The Spin-O-Matic Manifesto
 
 ## Why this exists
 
