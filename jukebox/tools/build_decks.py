@@ -109,27 +109,56 @@ def is_xmas(t, recipe):
     return bool(recipe.get('allow_genre') and XMAS and XMAS.search(t['Name'] + ' ' + (t.get('Album') or '')))
 
 # ---------- the pool of songs a recipe may draw from ----------
-def pool(r, exclude_artists=frozenset(), only=None):
+def pool(r, exclude_artists=frozenset(), only=None, why=None):
+    """The songs a recipe may draw from. `why`, if given, is a Counter that gets the reason each song left out was left out."""
     gx, tx, ex = rx(r.get('genre')), rx(r.get('text')), rx(r.get('exclude_genre'))
     allow, bad_artists = rx(r.get('allow_genre')), {a.lower() for a in r.get('exclude_artist', [])}
     lo = (r.get('years') or [0])[0]
     also = {song_key(a, t) for a, t in r.get('also', [])}              # songs named outright, whatever their words or genre
     out = []
+    def no(reason):
+        if why is not None: why[reason] += 1
     for tid, t in T.items():
         if only is not None and tid not in only: continue                # a source other than the whole library
-        if not ok(tid, t, allow) or J.artist_key(t) in NEVER or J.artist_key(t) in exclude_artists: continue
+        if not ok(tid, t, allow): no('not music (podcast, video or a skipped genre)'); continue
+        if J.artist_key(t) in NEVER: no('artist blocked from every deck'); continue
+        if J.artist_key(t) in exclude_artists: no('artist already on the deck'); continue
         g = t.get('Genre') or ''
         if t.get('Holiday') and not J.SKIPGENRE.search(g): g += '; holiday'     # so the holiday deck finds it
-        if ex and ex.search(g): continue
-        if BANNED and song_key(t['Artist'], t['Name']) in BANNED: continue
-        if spelling(t).lower() in bad_artists: continue
+        if ex and ex.search(g): no('genre the recipe excludes'); continue
+        if BANNED and song_key(t['Artist'], t['Name']) in BANNED: no("taken off with 86"); continue
+        if spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue
         if gx or tx:
-            if not ((gx and gx.search(g)) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)): continue
-        elif not (r.get('any_genre') or J.family(g)): continue
-        if lo and t.get('Year') and t['Year'] < lo: continue            # a true year is never later than the tag year, so this is safe
-        if r.get('min_listens', MIN_LISTENS) > 0 and not listens(t) > 0: continue
+            if not ((gx and gx.search(g)) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
+                no('no genre tag' if not g and gx and not tx else "outside the recipe's genre or words"); continue
+        elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'genre in no family'); continue
+        if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
+        if r.get('min_listens', MIN_LISTENS) > 0 and not listens(t) > 0:
+            no('no popularity found (no MusicBrainz id)' if not (t.get('ArtistMbid') or t.get('Recording')) else 'no popularity found'); continue
         out.append((tid, t))
     return out
+
+def health():
+    """How complete the library's tags are, over the songs that count as music."""
+    h = collections.Counter()
+    for tid, t in T.items():
+        if not ok(tid, t): continue
+        h['songs'] += 1
+        h['no genre'] += not (t.get('Genre') or '').strip()
+        h['no year'] += not t.get('Year')
+        h['no MusicBrainz id'] += not (t.get('ArtistMbid') or t.get('Recording'))
+    return dict(h)
+
+def write_report(r, why, used, filler=0, fill_note=''):
+    """What this deck left out and why. Printed, and saved in the deck file."""
+    h = health()
+    rep = {'library': h, 'left_out': dict(why.most_common()), 'songs_considered': used, 'filler_cards': filler}
+    if fill_note: rep['filler_note'] = fill_note
+    EXTRA['report'] = rep
+    pct = lambda k: f"{h[k]:,} ({h[k] * 100 // max(1, h['songs'])}%)"
+    print(f"  report: {h['songs']:,} songs count as music; no genre {pct('no genre')}, no year {pct('no year')}, no MusicBrainz id {pct('no MusicBrainz id')}")
+    print(f"          {used:,} songs could go on this deck" + (f"; {filler} cards were filler" if filler else ''))
+    for k, n in why.most_common(): print(f"          left out: {n:,} {k}")
 
 def lookup_missing(songs, split):
     """Fetch popularity for the pool's artists that are not cached (only artists that can make a card)."""
@@ -284,7 +313,8 @@ def build(r):
     TOTAL = r['cards']                                                  # version 1 recipes: 240
     # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
     if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
-    songs = pool(r)
+    why = collections.Counter()
+    songs = pool(r, why=why)
     cards = every_card(songs) if r.get('include_all') else make_cards(songs, r)
     main = cards[:TOTAL] if r.get('include_all') else pick_decades(cards, TOTAL, r['decade_cap']) if r.get('decade_cap') else pick_families(cards, TOTAL) if r.get('quotas') == 'families' else pick_top(cards, min(r.get('main_max', TOTAL), TOTAL), r)
     for c in main: c['kind'] = 'main'
@@ -316,6 +346,7 @@ def build(r):
         for c in extra: c['kind'] = 'filler'
         main += extra
         print(f'  pool gave {len(main) - len(extra)} cards; {len(extra)} filler')
+    write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in main))
     key = (lambda c: c['kind']) if r.get('filler') else (lambda c: (year_of(c) or 0) // 10) if r.get('any_genre') else (lambda c: c['fam'])
     deck = arrange(main, key)[:TOTAL]
     return finish(deck, r)
@@ -470,7 +501,11 @@ def build_sources(r):
     EXTRA['seed'] = seed
     sc = scorer(r['rank'], seed)
     only = source_ids(r)
-    songs = pool({**r, 'min_listens': 0, 'any_genre': True}, only=only)
+    why = collections.Counter()
+    songs = pool({**r, 'min_listens': 0, 'any_genre': True}, only=only, why=why)
+    if only is not None:
+        gone = len(only) - sum(1 for i in only if i in T)
+        if gone: why['song no longer in the library'] += gone
     cards, spare = v2_cards(songs, sc)
     if r.get('years'):
         lo, hi = r['years']
@@ -489,6 +524,7 @@ def build_sources(r):
     for c in main: c['kind'] = 'main'
     if len(main) < total: main, total = fill_short(r, main, total, seed, sc)
     deck = spread(sorted(main, key=lambda c: rnd(seed, c['tidA']))) if src['type'] == 'playlists' else arrange(main, lambda c: c['kind'])
+    write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in deck[:total]))
     return finish(deck[:total], r)
 
 def main():
