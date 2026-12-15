@@ -21,10 +21,28 @@ const $ = (id) => document.getElementById(id);
 const STAGE_H = 768;
 function fitStage() {
   const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
-  const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H), app = $('app');
+  const forced = location.search.includes('lamps');                      // ?lamps shows the side lights even on a screen with no bars (to try them)
+  const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H) * (forced ? 0.72 : 1), app = $('app');
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
   document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
+  sideLights(Math.floor((vw - w * s) / 2), vh);
+}
+
+/* Easter egg: on a screen wider than 16:9 the dark bars at the sides hold Wurlitzer-style bubble tubes: a rainbow that slowly turns, bubbles
+   rising, a chrome rim and a glow. They brighten while a song plays. */
+function sideLights(bar, vh) {
+  for (const id of ['lampL', 'lampR']) {
+    const lamp = $(id), on = bar >= 70, tw = Math.min(54, Math.floor(bar * 0.5)), n = on ? Math.max(1, Math.min(3, Math.floor(bar / 92))) : 0;
+    lamp.classList.toggle('on', on);
+    if (!on) continue;
+    lamp.style.width = bar + 'px'; lamp.style[id === 'lampL' ? 'left' : 'right'] = '0';
+    lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--h', Math.round(vh * 0.84) + 'px');
+    if (lamp.childElementCount !== n) {
+      lamp.innerHTML = Array.from({ length: n }, (_, t) => `<div class="tube" style="--hue:${t * 70 + (id === 'lampR' ? 35 : 0)}deg">${
+        Array.from({ length: 12 }, () => `<i class="bub" style="--x:${Math.round(Math.random() * 70 + 5)}%;--s:${Math.round(Math.random() * 9 + 6)}px;--t:${(Math.random() * 6 + 6).toFixed(1)}s;--d:-${(Math.random() * 12).toFixed(1)}s"></i>`).join('')}</div>`).join('');
+    }
+  }
 }
 fitStage(); addEventListener('resize', fitStage); addEventListener('orientationchange', fitStage);
 const book = $('book'), dots = $('dots');
@@ -423,6 +441,7 @@ function updateTicker() {
   nowLabel.textContent = nowPlaying && paused ? 'PAUSED' : nowPlaying && nowPlaying.random ? 'RANDOM' : 'NOW PLAYING';
   tickerEl.classList.toggle('is-paused', !!nowPlaying && paused);
   tickerEl.classList.toggle('is-playing', !!nowPlaying && !paused);                       // lights the logo
+  document.body.classList.toggle('lit', !!nowPlaying && !paused);                         // and the side lights
   tickerEl.classList.toggle('is-random', !!nowPlaying && !!nowPlaying.random && !paused);
   $('tickerText').textContent = nowPlaying
     ? `${nowPlaying.code}  •  "${nowPlaying.title}"  •  ${nowPlaying.artist}`

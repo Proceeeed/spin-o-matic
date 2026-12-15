@@ -318,3 +318,30 @@ body.too-narrow #rotate { display: flex; }
 .admin-btn:active { transform: translateY(2px); }
 .admin-confirm[hidden] { display: none; }
 .admin-link { display: block; padding: 14px 8px 4px; text-align: center; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; text-decoration: none; }
+
+/* ---------- Easter egg: bubble tubes in the bars beside the stage on a screen wider than 16:9 ---------- */
+.lamp { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; align-items: center; justify-content: center; gap: 22px; pointer-events: none; opacity: .38; transition: opacity .8s; }
+.lamp.on { display: flex; }
+body.lit .lamp { opacity: 1; }
+.tube {
+  position: relative; width: var(--tw, 54px); height: var(--h, 600px); overflow: hidden; border-radius: 16px;
+  background: linear-gradient(180deg, #ff3b30 0%, #ff9500 20%, #ffd60a 38%, #34c759 55%, #0a84ff 75%, #bf5af2 100%);
+  box-shadow: 0 0 0 3px #b9c1c8, 0 0 0 5px #3a4047, 0 0 26px 6px rgba(255,170,60,.45);
+  animation: hue 26s linear infinite;
+}
+.tube::before {                                  /* the colour fades to dark at both ends */
+  content: ""; position: absolute; inset: 0; z-index: 2;
+  background: linear-gradient(180deg, rgba(5,5,6,.75), transparent 24%, transparent 76%, rgba(5,5,6,.75));
+}
+.tube::after {                                   /* the glass: a bright streak on the left, shade on the right */
+  content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit;
+  background: linear-gradient(90deg, rgba(255,255,255,.6) 0 9%, rgba(255,255,255,.12) 16%, transparent 34% 66%, rgba(0,0,0,.45) 100%);
+}
+.bub {
+  position: absolute; z-index: 1; bottom: -24px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(255,255,255,.4) 45%, rgba(255,255,255,.08) 72%);
+  animation: rise var(--t, 8s) linear var(--d, 0s) infinite;
+}
+@keyframes rise { 0% { transform: translate(0, 0); opacity: 0; } 8% { opacity: 1; } 50% { transform: translate(6px, calc(var(--h, 600px) * -.5)); } 92% { opacity: 1; } 100% { transform: translate(-4px, calc(var(--h, 600px) * -1.05)); opacity: 0; } }
+@keyframes hue { from { filter: hue-rotate(var(--hue, 0deg)); } to { filter: hue-rotate(calc(var(--hue, 0deg) + 360deg)); } }
+@media (prefers-reduced-motion: reduce) { .tube, .bub { animation: none; } }
