@@ -27,6 +27,7 @@ import sys, os, re, math, json, collections, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jukelib as J
+import recipe as R
 
 ROOT = os.path.join(HERE, '..')
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -330,7 +331,16 @@ def main():
         sys.exit('LISTENBRAINZ_TOKEN is not set in .env. Popularity lookups need it (free: listenbrainz.org, Settings).')
     load(args[0] if args else J.NAVIDROME_DB)
     if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
-    recipes = sorted((json.load(open(f)) for f in J.config.recipes().values()), key=lambda r: r.get('order', 99))
+    recipes, trouble = [], []
+    for rid, f in J.config.recipes().items():
+        r, problems, notes = R.load(f)
+        if ONLY and ONLY not in (rid, r.get('id')): continue             # only the recipe asked for is checked and built
+        for n in notes: print('note:', n)
+        trouble += problems
+        if not problems: trouble += [f'{rid}.json asks for {x}, which the builder cannot do yet' for x in R.not_built_yet(r)]
+        recipes.append(r)
+    if trouble: sys.exit('These recipes cannot be built:\n  ' + '\n  '.join(trouble))
+    recipes.sort(key=lambda r: r.get('order', 99))
     index = []
     if QUICK: recipes = recipes[:1]
     for r in recipes:

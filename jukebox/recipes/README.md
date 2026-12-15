@@ -33,3 +33,21 @@ Add a deck: copy a recipe, change the fields, then run from `jukebox/`:
 
 `--only=<id>` builds one recipe, `--report` prints the picks without writing, `--lookup` fetches popularity for artists
 the cache has not seen (needs `LISTENBRAINZ_TOKEN` in `.env`).
+
+## Version 2 recipes (sources, ranking, size)
+
+A recipe with `"schema": 2` can say where its songs come from, how the best are chosen, and how big the deck is. Recipes without
+`schema` are version 1 and work as before. `tools/recipe.py` checks every recipe when decks are built and explains problems in plain words.
+
+| Field | Meaning |
+|---|---|
+| `source` | `{"type": "library"}` (default), `{"type": "playlists", "playlists": ["Name"]}`, `{"type": "starred"}` or `{"type": "rating", "min_rating": 4}` |
+| `rank` | `popularity` (default: ListenBrainz), `stars` (stars, then ratings, then plays), `plays` or `random` |
+| `short` | What to do when the source has too few songs: `filler` (default), `ask`, `playlists` (with `short_playlists`), `random`, `similar` or `round` |
+| `cards` | Cards in the deck: a multiple of 10 (one page), at least 20 (one spread, 40 songs). Default 240 |
+| `seed` | A whole number, so `random` and playlist shuffles can be repeated |
+
+Stars, ratings and plays come from one Navidrome account: set `navidrome_user` in `personal/settings.json` (see `tools/config.py`).
+
+**Status:** the fields are read and checked now; the builder still builds only the version 1 behavior and says so if a recipe asks for more.
+Run `python3 -I tests/test_recipe.py` from `jukebox/` to check the recipe reader.
