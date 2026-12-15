@@ -1,0 +1,51 @@
+/* Deck builder page. Plain styling on purpose: this is the host's tool, the guests' page is design/styles.css. */
+:root { --bg: #120d09; --panel: #1f1710; --line: #3a2c1f; --text: #f1e6cf; --dim: #b3a78f; --red: #c1272d; --green: #6fd884; --amber: #e6a800; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+code { background: #2a1f15; padding: 1px 5px; border-radius: 4px; font-size: .92em; }
+.top { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.logo { height: 34px; filter: invert(1) brightness(1.1); }
+.sub { color: var(--dim); }
+.back { margin-left: auto; color: var(--dim); text-decoration: none; }
+main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.narrow { max-width: 420px; margin-top: 40px; }
+h1 { margin: 0 0 8px; font-size: 22px; } h2 { margin: 0 0 6px; font-size: 19px; } h3 { margin: 18px 0 6px; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.btn { min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; background: #3a2c1f; color: var(--text); font: 700 15px/1 inherit; cursor: pointer; }
+.btn.go { background: var(--green); color: #10230f; } .btn.warn { background: var(--red); color: #fff; } .btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.btn[disabled] { opacity: .4; cursor: default; }
+input[type=text], input[type=number], input[type=password], select, textarea { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #0e0a07; color: var(--text); font: inherit; }
+#loginForm { display: flex; gap: 10px; } #pin { flex: 1; }
+.msg { color: var(--amber); min-height: 1.4em; margin: 6px 0 0; }
+.tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+.tabs button { min-height: 44px; padding: 0 20px; border: 1px solid var(--line); border-radius: 22px; background: transparent; color: var(--dim); font: 700 15px/1 inherit; cursor: pointer; }
+.tabs button.on { background: var(--text); color: #1d140c; border-color: var(--text); }
+/* the list of decks */
+.deck { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: center; padding: 14px 16px; margin-bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.deck .nm { font-weight: 700; font-size: 17px; } .deck .bl { color: var(--dim); font-size: 14px; }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 800; letter-spacing: .08em; background: #3a2c1f; color: var(--dim); vertical-align: 2px; }
+.tag.on { background: var(--green); color: #10230f; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* the steps */
+.steps { display: flex; gap: 6px; list-style: none; margin: 0 0 14px; padding: 0; flex-wrap: wrap; }
+.steps li { padding: 8px 14px; border-radius: 18px; background: #261c13; color: var(--dim); font-size: 14px; font-weight: 700; }
+.steps li.on { background: var(--text); color: #1d140c; } .steps li.done { color: var(--green); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; min-height: 340px; }
+.navrow { display: flex; align-items: center; gap: 14px; margin-top: 14px; } .navrow .msg { flex: 1; text-align: center; }
+.opt { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.opt.on { border-color: var(--text); background: #2a1f15; } .opt.off { opacity: .45; }
+.opt > label { display: grid; grid-template-columns: 28px 1fr; gap: 0 10px; cursor: pointer; }
+.opt.off > label { cursor: default; }
+.opt input { margin-top: 5px; width: 20px; height: 20px; } .opt b { display: block; } .opt small { color: var(--dim); }
+.opt .extra { margin: 10px 0 0 38px; } .pick { display: block; padding: 6px 0; cursor: pointer; } .pick input { width: 18px; height: 18px; vertical-align: -3px; margin-right: 8px; }
+.row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; } .row label { min-width: 150px; color: var(--dim); }
+.note { padding: 10px 14px; border-left: 3px solid var(--amber); background: #261c13; margin: 12px 0; color: var(--text); }
+.stepper { display: inline-flex; align-items: center; gap: 12px; } .stepper b { min-width: 60px; text-align: center; font-size: 22px; }
+.pv-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
+.pv { position: relative; width: 100%; aspect-ratio: 1024 / 700; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+.pv iframe { position: absolute; left: 0; top: 0; width: 1024px; height: 700px; border: 0; transform-origin: 0 0; }
+.report { font-size: 14px; } .report table { width: 100%; border-collapse: collapse; } .report td { padding: 3px 0; border-bottom: 1px solid #2c2118; } .report td:first-child { text-align: right; padding-right: 12px; width: 70px; font-variant-numeric: tabular-nums; }
+pre.log { max-height: 260px; overflow: auto; margin: 12px 0; padding: 12px; border-radius: 8px; background: #0e0a07; color: #cfc4ad; font: 13px/1.4 "Courier New", monospace; white-space: pre-wrap; }
+.bar { height: 8px; border-radius: 4px; background: #2a1f15; overflow: hidden; margin: 10px 0; } .bar i { display: block; height: 100%; width: 40%; background: var(--green); animation: slide 1.4s ease-in-out infinite alternate; }
+@keyframes slide { from { margin-left: 0; } to { margin-left: 60%; } }
+@media (max-width: 900px) { .pv-grid { grid-template-columns: 1fr; } }

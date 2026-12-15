@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Spin-O-Matic deck builder</title>
+<link rel="stylesheet" href="builder.css">
+</head>
+<body>
+<header class="top">
+  <img src="design/logo.svg" alt="Spin-O-Matic" class="logo">
+  <span class="sub">Deck builder · for the host</span>
+  <a class="back" href="./">&lsaquo; Back to the jukebox</a>
+</header>
+
+<main id="login" class="card narrow" hidden>
+  <h1>Host sign-in</h1>
+  <p id="loginNote">Enter the host PIN. It is set as <code>host_pin</code> in <code>personal/settings.json</code>.</p>
+  <form id="loginForm"><input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN"><button class="btn go" type="submit">Sign in</button></form>
+  <p id="loginMsg" class="msg" role="status"></p>
+</main>
+
+<main id="app" hidden>
+  <nav class="tabs" id="tabs"><button data-tab="decks" class="on">Decks</button><button data-tab="new">New deck</button></nav>
+  <section id="decksView"></section>
+  <section id="wizard" hidden>
+    <ol class="steps" id="steps"></ol>
+    <div class="panel" id="panel"></div>
+    <div class="navrow"><button class="btn" id="prev">&lsaquo; Back</button><span id="stepMsg" class="msg" role="status"></span><button class="btn go" id="next">Next &rsaquo;</button></div>
+  </section>
+  <section id="progress" class="card" hidden></section>
+</main>
+<script src="builder.js"></script>
+</body>
+</html>

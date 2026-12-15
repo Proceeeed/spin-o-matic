@@ -50,6 +50,13 @@ There is no login, so do not expose it to the internet.
   that song from the deck and loads another. (A screen for building and rebuilding decks is planned; today decks are built from the
   command line.)
 
+## Building your own decks
+Open `builder.html` on the jukebox (or press `111` and tap "Build or change decks"). It asks for the host PIN, which you set as
+`"host_pin"` in `jukebox/personal/settings.json`; with no PIN set the builder stays off. Pick where the songs come from (the whole library,
+playlists, starred or rated songs), narrow them down, choose how the best are picked, choose the size, look at a preview of the strips,
+then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread.
+The page has no encryption of its own, so keep the jukebox on your home network.
+
 ## Decks
 Four decks are included: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in
 `jukebox/recipes/`. Put your own in `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and

@@ -78,6 +78,29 @@ class Host:
         if out is None: return 500, {'ok': False, 'problems': ['The preview failed.', err]}
         return (200 if out.get('ok') else 400), out
 
+    # ---- the installed decks --------------------------------------------------------------------------------------------
+    def decks(self):
+        """The installed decks, and for the host's own decks the recipe, so the screen can edit it."""
+        try:
+            with open(os.path.join(DECKS, 'index.json'), encoding='utf-8') as f: index = json.load(f)
+        except (OSError, ValueError): return 500, {'ok': False, 'msg': 'No decks are installed.'}
+        out = []
+        for d in index['decks']:
+            own = os.path.join(config.personal_dir(), 'recipes', d['id'] + '.json')
+            entry = {'id': d['id'], 'name': d['name'], 'blurb': d.get('blurb', ''), 'loaded': d['id'] == self.current_deck(),
+                     'built_in': os.path.exists(os.path.join(JUKE, 'recipes', d['id'] + '.json')), 'own': os.path.exists(own)}
+            try:
+                with open(os.path.join(DECKS, d['id'] + '.json'), encoding='utf-8') as f: deck = json.load(f)
+                entry['cards'] = len(deck['records']); entry['seed'] = deck.get('seed')
+            except (OSError, ValueError): pass
+            if entry['own'] and not entry['built_in']:
+                try:
+                    with open(own, encoding='utf-8') as f: recipe = json.load(f)
+                    if recipe.get('schema') == 2: entry['recipe'] = recipe          # older recipes are rebuilt, not edited here
+                except (OSError, ValueError): pass
+            out.append(entry)
+        return 200, {'ok': True, 'decks': out}
+
     # ---- building -----------------------------------------------------------------------------------------------------
     def build(self, recipe, lookup=False):
         recipe, problems = self.check(recipe)
@@ -96,13 +119,26 @@ class Host:
             except FileNotFoundError: before = None                    # so a failed build can put things back as they were
             with open(path + '.tmp', 'w', encoding='utf-8') as f: json.dump(recipe, f, indent=1, ensure_ascii=False)
             os.replace(path + '.tmp', path)
-            cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--lookup'] if lookup else [])
-            proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': (path, before),
-                        'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
-                                   else 'A minute or two: it builds the deck, finds each song\'s file and measures loudness.')}
-        threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
+            self._start(rid, lookup, (path, before))
         return 200, {'ok': True, 'job': self.status()[1]}
+
+    def rebuild(self, deck_id, lookup=False):
+        """Build an installed deck again from its recipe (the host's own, or a built-in one)."""
+        if not isinstance(deck_id, str) or not ID_OK.fullmatch(deck_id): return 400, {'ok': False, 'msg': 'No such deck.'}
+        if deck_id not in config.recipes(JUKE): return 404, {'ok': False, 'msg': 'That deck has no recipe to build from.'}
+        with self.lock:
+            if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']}). Wait for it to finish."}
+            self._start(deck_id, lookup, None)
+        return 200, {'ok': True, 'job': self.status()[1]}
+
+    def _start(self, rid, lookup, recipe_file):
+        """Start refresh_deck.py in the background. The caller holds the lock."""
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--lookup'] if lookup else [])
+        proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
+                    'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
+                               else 'A minute or two: it builds the deck, finds each song\'s file and measures loudness.')}
+        threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
 
     def _watch(self, proc):
         for line in proc.stdout:
@@ -110,7 +146,7 @@ class Host:
         code = proc.wait()
         with self.lock:
             self.job.update(state='done' if code == 0 else 'failed', code=code, ended=time.time())
-            if code:                                                   # nothing was installed: the recipe goes back to how it was
+            if code and self.job['recipe_file']:                       # nothing was installed: the recipe goes back to how it was
                 path, before = self.job['recipe_file']
                 try:
                     if before is None: os.remove(path)

@@ -1,0 +1,331 @@
+'use strict';
+/* Spin-O-Matic deck builder (host only). Talks to /api/host/* on the jukebox service; see service/host_api.py.
+   Steps: Source, Filters, Ranking, Size, Preview, Install. The preview is the real guest page (index.html?preview=1) in a frame. */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n).toLocaleString('en-US');
+let token = ''; try { token = sessionStorage.getItem('hostToken') || ''; } catch (e) { /* not remembered */ }
+
+async function host(path, body) {
+  const opts = { headers: { 'X-Host-Token': token } };
+  if (body !== undefined) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  let r;
+  try { r = await fetch('api/host/' + path, opts); } catch (e) { return { status: 0, data: { ok: false, msg: 'The jukebox is not answering.' } }; }
+  let data;
+  try { data = await r.json(); } catch (e) { data = { ok: false, msg: 'The jukebox gave an answer this page cannot read.' }; }
+  if (r.status === 401 && path !== 'login') { token = ''; showLogin('Please sign in again.'); }
+  return { status: r.status, data };
+}
+
+/* ---------- sign-in ---------- */
+function showLogin(msg) {
+  $('app').hidden = true; $('login').hidden = false; $('loginMsg').textContent = msg || ''; $('pin').value = ''; $('pin').focus();
+}
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { status, data } = await host('login', { pin: $('pin').value });
+  if (status === 200 && data.token) {
+    token = data.token; try { sessionStorage.setItem('hostToken', token); } catch (err) { /* ignore */ }
+    start();
+  } else { $('loginMsg').textContent = data.msg || 'That did not work.'; $('pin').value = ''; }
+});
+
+async function start() {
+  if (!token) return showLogin('');
+  const { status, data } = await host('status');
+  if (status !== 200) return;
+  $('login').hidden = true; $('app').hidden = false;
+  if (data.state === 'running') return showProgress();
+  showTab('decks');
+}
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  [...$('tabs').children].forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  $('progress').hidden = true; clearTimeout(pollTimer);
+  $('decksView').hidden = name !== 'decks'; $('wizard').hidden = name !== 'new';
+  if (name === 'decks') showDecks(); else newDeck();
+}
+$('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
+
+/* ---------- the installed decks ---------- */
+let decks = [];
+async function showDecks() {
+  $('decksView').innerHTML = '<p>Loading…</p>';
+  const { status, data } = await host('decks');
+  if (status !== 200) { $('decksView').innerHTML = `<p class="note">${esc(data.msg || 'Could not read the decks.')}</p>`; return; }
+  decks = data.decks;
+  $('decksView').innerHTML = decks.map((d) => `<div class="deck">
+    <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
+      <div class="bl">${esc(d.blurb)}${d.cards ? ` · ${d.cards} cards, ${d.cards / 5} letters` : ''}</div></div>
+    <div class="acts">
+      ${d.loaded ? '' : `<button class="btn small" data-act="load" data-id="${esc(d.id)}">Load now</button>`}
+      ${d.recipe ? `<button class="btn small" data-act="edit" data-id="${esc(d.id)}">Edit</button>` : ''}
+      <button class="btn small" data-act="rebuild" data-id="${esc(d.id)}">Rebuild</button>
+      <button class="btn small warn" data-act="delete" data-id="${esc(d.id)}" ${d.loaded ? 'disabled title="Load another deck first"' : ''}>Delete</button>
+    </div></div>`).join('') + '<p class="msg" id="decksMsg" role="status"></p>';
+}
+let sureTimer;
+$('decksView').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const id = b.dataset.id, msg = $('decksMsg');
+  if (b.dataset.act === 'load') {
+    const r = await fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+    msg.textContent = r.msg || ''; if (r.ok) showDecks();
+  } else if (b.dataset.act === 'edit') {
+    editDeck(decks.find((d) => d.id === id));
+  } else if (b.dataset.act === 'rebuild') {
+    const { status, data } = await host('rebuild', { id });
+    if (status === 200) showProgress(); else msg.textContent = data.msg || 'Could not start the build.';
+  } else if (b.dataset.act === 'delete') {
+    if (b.dataset.sure !== '1') {                     // the first press only asks
+      b.dataset.sure = '1'; b.textContent = 'Sure? Delete'; clearTimeout(sureTimer);
+      sureTimer = setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete'; }, 4000); return;
+    }
+    const { data } = await host('delete', { id });
+    await showDecks(); $('decksMsg').textContent = data.msg || '';
+  }
+});
+
+/* ---------- the new-deck steps ---------- */
+const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
+let m = null, step = 0, sources = null, preview = null, forceShort = false;
+
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false,
+  exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
+
+async function newDeck(model) {
+  m = model || freshModel(); step = 0; preview = null; forceShort = false;
+  $('panel').innerHTML = '<p>Reading the library…</p>'; renderSteps();
+  if (!sources) {
+    const { status, data } = await host('sources');
+    if (status !== 200 || !data.ok) { $('panel').innerHTML = `<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p>`; return; }
+    sources = data;
+  }
+  renderStep();
+}
+const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'exclude_artist', 'max_per_artist']);
+function editDeck(d) {
+  const r = d.recipe, n = freshModel();
+  n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
+  Object.assign(n, { id: r.id, name: r.name, blurb: r.blurb || '', editing: true, rank: r.rank || 'popularity', pages: (r.cards || 240) / 10, seed: r.seed == null ? null : r.seed });
+  const s = r.source || { type: 'library' };
+  n.srcType = s.type || 'library'; n.playlists = s.playlists || []; n.minRating = s.min_rating || 5;
+  if (r.years) { n.yearFrom = r.years[0]; n.yearTo = r.years[1]; }
+  if (r.genre) { if (/^[\w &'|-]+$/.test(r.genre)) n.genre = r.genre.split('|').join(', '); else { n.genre = r.genre; n.genreRaw = true; } }
+  n.exclude = (r.exclude_artist || []).join(', '); n.maxArtist = r.max_per_artist || '';
+  if (r.short) n.short = r.short; n.shortList = r.short_playlists || [];
+  $('decksView').hidden = true; $('wizard').hidden = false; [...$('tabs').children].forEach((b) => b.classList.remove('on'));
+  newDeck(n);
+}
+
+function renderSteps() {
+  $('steps').innerHTML = STEPS.map((s, i) => `<li class="${i === step ? 'on' : i < step ? 'done' : ''}">${i + 1}. ${s}</li>`).join('');
+  $('prev').disabled = step === 0; $('next').hidden = step === STEPS.length - 1;
+}
+function renderStep() {
+  renderSteps(); $('stepMsg').textContent = '';
+  const f = [stepSource, stepFilters, stepRanking, stepSize, stepPreview, stepInstall][step];
+  $('panel').innerHTML = f();
+  if (step === 4) runPreview();
+}
+
+const opt = (field, value, on, title, text, extra, off) => `<div class="opt${on ? ' on' : ''}${off ? ' off' : ''}"><label><input type="radio" name="${field}" data-f="${field}" value="${esc(value)}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}>
+  <span><b>${title}</b><small>${text}</small></span></label>${extra ? `<div class="extra">${extra}</div>` : ''}</div>`;
+const total = (list) => list.reduce((a, b) => a + b, 0);
+const ratedAtLeast = (n) => total([1, 2, 3, 4, 5].filter((k) => k >= n).map((k) => sources.rated[k] || 0));
+function sourceSongs() {
+  if (m.srcType === 'library') return Infinity;
+  if (m.srcType === 'playlists') return total(sources.playlists.filter((p) => m.playlists.includes(p.name)).map((p) => p.songs));
+  return m.srcType === 'starred' ? sources.starred : ratedAtLeast(m.minRating);
+}
+const estCards = () => { const s = sourceSongs(); return s === Infinity ? Infinity : Math.floor(s / 2 * 0.93); };
+const cards = () => m.pages * 10;
+const needsShort = () => m.srcType !== 'library' && (forceShort || estCards() < cards());
+
+/* 1. Source */
+function stepSource() {
+  const st = sources.starred, note = sources.notes.length ? `<div class="note">${esc(sources.notes.join(' '))}</div>` : '';
+  const lists = sources.playlists.map((p) => `<label class="pick"><input type="checkbox" data-f="playlist" value="${esc(p.name)}" ${m.playlists.includes(p.name) ? 'checked' : ''}>
+    <b>${esc(p.name)}</b> <small>${p.songs} songs${p.owner ? ' · ' + esc(p.owner) : ''}</small></label>`).join('') || '<small>Navidrome has no playlists yet.</small>';
+  const rate = `<select data-f="minRating">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${m.minRating === n ? 'selected' : ''}>${n} star${n > 1 ? 's' : ''} or more (${fmt(ratedAtLeast(n))} songs)</option>`).join('')}</select>`;
+  return `<h2>Where should the songs come from?</h2>${note}
+    ${opt('srcType', 'library', m.srcType === 'library', 'The whole library', `${fmt(sources.songs)} songs. The jukebox picks the best of them.`)}
+    ${opt('srcType', 'playlists', m.srcType === 'playlists', 'Playlists', 'Every song of the playlists you tick goes on the deck, shuffled.', m.srcType === 'playlists' ? lists : '')}
+    ${opt('srcType', 'starred', m.srcType === 'starred', 'Starred songs', `${fmt(st)} starred${st ? '' : ': none yet for this account'}.`, '', st === 0)}
+    ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}`;
+}
+/* 2. Filters */
+function stepFilters() {
+  return `<h2>Narrow it down <small style="color:var(--dim)">(all optional)</small></h2>
+    <div class="row"><label>Years</label><input type="number" data-f="yearFrom" value="${esc(m.yearFrom)}" placeholder="from" style="width:110px"> to <input type="number" data-f="yearTo" value="${esc(m.yearTo)}" placeholder="to" style="width:110px"></div>
+    <div class="row"><label>Genres</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, funk" style="flex:1;min-width:260px"></div>
+    <div class="row"><label>Leave out artists</label><input type="text" data-f="exclude" value="${esc(m.exclude)}" placeholder="names, separated by commas" style="flex:1;min-width:260px"></div>
+    <div class="row"><label>Cards per artist</label><select data-f="maxArtist"><option value="">Automatic</option><option value="1" ${m.maxArtist == 1 ? 'selected' : ''}>1</option><option value="2" ${m.maxArtist == 2 ? 'selected' : ''}>2</option><option value="3" ${m.maxArtist == 3 ? 'selected' : ''}>3</option><option value="999" ${m.maxArtist == 999 ? 'selected' : ''}>No limit</option></select></div>
+    <small style="color:var(--dim)">Songs with no genre or year tag are left out when you filter by it. The preview says how many.</small>`;
+}
+/* 3. Ranking */
+function stepRanking() {
+  const haveStars = sources.starred + ratedAtLeast(1) > 0, account = sources.account ? ` (account: ${esc(sources.account)})` : '';
+  return `<h2>How should the best songs be chosen?</h2>
+    ${opt('rank', 'popularity', m.rank === 'popularity', 'Most popular', 'What the world listens to (ListenBrainz). Songs nobody has looked up are left out.')}
+    ${opt('rank', 'stars', m.rank === 'stars', 'My stars and ratings', `Starred first, then rated, then played${account}.`, '', !haveStars)}
+    ${opt('rank', 'plays', m.rank === 'plays', 'Most played', `The songs you play the most${account}.`, '', !sources.played)}
+    ${opt('rank', 'random', m.rank === 'random', 'A random draw', 'Any songs from the source, drawn by chance.')}
+    ${m.srcType === 'playlists' ? '<div class="note">A playlist keeps all its songs; this only matters if the playlists hold more than fit on the deck.</div>' : ''}`;
+}
+/* 4. Size */
+function stepSize() {
+  const est = estCards(), c = cards(), page = (n) => `${n} page${n > 1 ? 's' : ''}`;
+  let short = '';
+  if (needsShort()) {
+    const have = est === Infinity ? 0 : est, round = Math.floor(have / 10) * 10, others = sources.playlists.filter((p) => !m.playlists.includes(p.name));
+    short = `<div class="note">${forceShort ? 'The preview found too few songs' : `This source gives about ${have} cards`} for ${c} cards. What should happen?</div>
+      ${opt('short', 'round', m.short === 'round', 'Make the deck smaller', round >= 20 ? `About ${round} cards (${page(round / 10)}).` : 'Not possible: a deck needs at least 20 cards (2 pages, 40 songs).', '', round < 20)}
+      ${opt('short', 'playlists', m.short === 'playlists', 'Add songs from other playlists', 'Chosen by the ranking you picked.', m.short === 'playlists' ? others.map((p) => `<label class="pick"><input type="checkbox" data-f="shortList" value="${esc(p.name)}" ${m.shortList.includes(p.name) ? 'checked' : ''}> ${esc(p.name)} <small>(${p.songs} songs)</small></label>`).join('') || '<small>No other playlists.</small>' : '', !others.length)}
+      ${opt('short', 'random', m.short === 'random', 'Fill with random songs', 'Random songs from the whole library.')}
+      ${opt('short', 'similar', m.short === 'similar', 'Fill with similar songs', 'Other songs by the same artists first, then the same genre and decade, then the same decade, the same genre, anything.')}`;
+  }
+  return `<h2>How big should the deck be?</h2>
+    <div class="row"><span class="stepper"><button class="btn" data-act="pages-" ${m.pages <= 2 ? 'disabled' : ''}>−</button><b>${page(m.pages)}</b><button class="btn" data-act="pages+" ${m.pages >= 24 ? 'disabled' : ''}>+</button></span>
+      <span>${c} cards · ${c * 2} songs · ${c / 5} letters</span></div>
+    <small style="color:var(--dim)">A page is two letters of five strips. Guests see two pages at once, so the smallest deck is two pages (40 songs).</small>${short}`;
+}
+/* 5. Preview */
+function stepPreview() { return '<h2>Preview</h2><p id="pvStatus">Building a preview…</p><div id="pvBody"></div>'; }
+let pvToken = 0, pvFrame = null, pvReady = false, pvDeck = null;
+function recipe(forPreview) {
+  const r = { ...(m.extra || {}), schema: 2, id: forPreview ? 'preview' : (m.id || slug(m.name)), name: forPreview ? (m.name.trim() || 'Preview') : m.name.trim(), blurb: m.blurb.trim(), rank: m.rank, cards: cards() };
+  r.source = m.srcType === 'playlists' ? { type: 'playlists', playlists: m.playlists } : m.srcType === 'rating' ? { type: 'rating', min_rating: m.minRating } : { type: m.srcType };
+  if (m.yearFrom !== '' || m.yearTo !== '') r.years = [+m.yearFrom || 1900, +m.yearTo || 2100];
+  const words = m.genre.split(/[,;]+/).map((w) => w.trim()).filter(Boolean);
+  if (words.length) r.genre = m.genreRaw ? m.genre : words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const ex = m.exclude.split(/[,\n]+/).map((w) => w.trim()).filter(Boolean);
+  if (ex.length) r.exclude_artist = ex;
+  if (m.maxArtist) r.max_per_artist = +m.maxArtist;
+  if (needsShort()) { r.short = m.short; if (m.short === 'playlists') r.short_playlists = m.shortList; }
+  if (m.seed != null) r.seed = m.seed;
+  return r;
+}
+const slug = (s) => (s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)) || 'deck';
+async function runPreview() {
+  const mine = ++pvToken; preview = null;
+  const { status, data } = await host('preview', { recipe: recipe(true) });
+  if (mine !== pvToken || step !== 4) return;
+  const st = $('pvStatus'); if (!st) return;
+  if (!data.ok) {
+    if (data.short) { forceShort = true; step = 3; renderStep(); $('stepMsg').textContent = 'The source is smaller than the deck. Choose what to do.'; return; }
+    st.innerHTML = `<span class="note" style="display:block">${esc((data.problems || [data.msg || 'The preview failed.']).join(' '))}</span>`; return;
+  }
+  preview = data; if (data.seed != null) m.seed = data.seed;                 // the same seed builds the deck you are looking at
+  st.textContent = (data.about || '') + (data.cards !== cards() ? `. The deck has ${data.cards} cards.` : '.');
+  $('pvBody').innerHTML = `<div class="pv-grid"><div class="pv" id="pv"><iframe src="index.html?preview=1&stub=1" title="What guests will see"></iframe></div>
+    <div class="report">${reportHtml(data)}${m.rank === 'random' || m.srcType === 'playlists' ? '<p><button class="btn small" data-act="reshuffle">Shuffle again</button></p>' : ''}</div></div>`;
+  pvFrame = $('pv').firstChild; pvReady = false; pvDeck = { name: m.name.trim() || 'Preview', letters: data.letters, records: data.records };
+  fitPreview();
+}
+function fitPreview() { const box = $('pv'); if (box && pvFrame) pvFrame.style.transform = `scale(${box.clientWidth / 1024})`; }
+addEventListener('resize', fitPreview);
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== 'spin-preview-ready' || !pvFrame || e.source !== pvFrame.contentWindow) return;
+  pvReady = true; pvFrame.contentWindow.postMessage({ type: 'spin-preview', deck: pvDeck }, location.origin);
+});
+function reportHtml(d) {
+  const rep = d.report || {}, lib = rep.library || {}, pct = (k) => (lib.songs ? Math.round(lib[k] * 100 / lib.songs) : 0);
+  const left = Object.entries(rep.left_out || {}).map(([k, n]) => `<tr><td>${fmt(n)}</td><td>${esc(k)}</td></tr>`).join('');
+  return `<h3>What went on the deck</h3><p>${fmt(rep.songs_considered || 0)} songs could go on it${rep.filler_cards ? `; ${rep.filler_cards} cards are filler` : ''}.</p>
+    ${left ? `<h3>What was left out</h3><table>${left}</table>` : ''}
+    <h3>The library's tags</h3><p>${fmt(lib.songs || 0)} songs count as music. No genre: ${fmt(lib['no genre'] || 0)} (${pct('no genre')}%). No year: ${fmt(lib['no year'] || 0)} (${pct('no year')}%). No MusicBrainz id: ${fmt(lib['no MusicBrainz id'] || 0)} (${pct('no MusicBrainz id')}%).</p>`;
+}
+/* 6. Install */
+function stepInstall() {
+  return `<h2>Name it and install</h2>
+    <div class="row"><label>Name</label><input type="text" data-f="name" value="${esc(m.name)}" maxlength="40" placeholder="Friday night" style="flex:1;min-width:260px"></div>
+    <div class="row"><label>A line about it</label><input type="text" data-f="blurb" value="${esc(m.blurb)}" maxlength="80" placeholder="shown in the deck list" style="flex:1;min-width:260px"></div>
+    <div class="row"><label></label><label style="min-width:0;color:var(--text)"><input type="checkbox" data-f="lookup" ${m.lookup ? 'checked' : ''}> Look up popularity for artists not seen before</label></div>
+    <small style="color:var(--dim)">Looking up needs a ListenBrainz token in <code>.env</code> and can take up to an hour on a big library. Leave it off unless the preview left out songs for having no popularity.</small>
+    <h3>About to install</h3><p>${esc((preview && preview.about) || '')}${m.editing ? ' This replaces the deck you are editing.' : ''}</p>
+    <p><button class="btn go" data-act="install">Build and install</button></p><p class="msg" id="installMsg" role="status"></p>`;
+}
+
+/* ---------- moving between steps ---------- */
+function problemHere() {
+  if (step === 0) {
+    if (m.srcType === 'playlists' && !m.playlists.length) return 'Tick at least one playlist.';
+    if (m.srcType === 'starred' && !sources.starred) return 'No songs are starred yet.';
+    if (m.srcType === 'rating' && !ratedAtLeast(m.minRating)) return 'No songs have that rating.';
+  }
+  if (step === 4 && !preview) return 'The preview is not ready yet.';
+  if (step === 1 && m.yearFrom !== '' && m.yearTo !== '' && +m.yearFrom > +m.yearTo) return 'The first year is after the last.';
+  if (step === 3 && needsShort()) {
+    if (!['round', 'playlists', 'random', 'similar'].includes(m.short)) return 'Choose what to do about the short source.';
+    if (m.short === 'playlists' && !m.shortList.length) return 'Tick at least one playlist to add from.';
+    if (m.short === 'round' && Math.floor(estCards() / 10) * 10 < 20 && !forceShort) return 'Too few songs to round down. Choose another option.';
+  }
+  return '';
+}
+$('next').addEventListener('click', () => {
+  const p = problemHere(); if (p) { $('stepMsg').textContent = p; return; }
+  step++; renderStep();
+});
+$('prev').addEventListener('click', () => { step = Math.max(0, step - 1); renderStep(); });
+
+/* fields: remember each change; redraw the step when a choice (not typing) changes what it shows */
+function field(e) {
+  const t = e.target, f = t.dataset.f; if (!f) return;
+  const v = t.type === 'checkbox' ? t.checked : t.value;
+  if (f === 'playlist' || f === 'shortList') {
+    const list = f === 'playlist' ? m.playlists : m.shortList, i = list.indexOf(t.value);
+    if (v && i < 0) list.push(t.value); if (!v && i >= 0) list.splice(i, 1);
+  } else if (f === 'minRating') m.minRating = +v;
+  else if (f === 'srcType') { m.srcType = v; if (v === 'starred' || v === 'rating') m.rank = 'stars'; m.seed = null; }
+  else if (f === 'genre') { m.genre = v; m.genreRaw = false; }
+  else m[f] = v;
+  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = false; m.seed = null; }
+  if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT') && f !== 'lookup') { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
+}
+$('panel').addEventListener('input', field); $('panel').addEventListener('change', field);
+$('panel').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = false; renderStep(); }
+  else if (b.dataset.act === 'reshuffle') { m.seed = null; renderStep(); }
+  else if (b.dataset.act === 'install') {
+    if (!m.name.trim()) { $('installMsg').textContent = 'Give the deck a name first.'; return; }
+    if (!m.editing && decks.some((d) => d.id === slug(m.name))) { $('installMsg').textContent = 'A deck with that name already exists. Choose another name, or edit it from the deck list.'; return; }
+    b.disabled = true;
+    const { status, data } = await host('build', { recipe: recipe(false), lookup: m.lookup });
+    if (status === 200) showProgress();
+    else { b.disabled = false; $('installMsg').textContent = (data.problems || [data.msg || 'Could not start the build.']).join(' '); }
+  }
+});
+
+/* ---------- a build in progress ---------- */
+let pollTimer;
+function showProgress() {
+  $('decksView').hidden = true; $('wizard').hidden = true; $('progress').hidden = false;
+  [...$('tabs').children].forEach((b) => b.classList.remove('on'));
+  poll();
+}
+async function poll() {
+  clearTimeout(pollTimer);
+  const { status, data } = await host('status');
+  if (status !== 200) { $('progress').innerHTML = `<p class="note">${esc(data.msg || 'Lost touch with the jukebox.')}</p>`; return; }
+  const running = data.state === 'running', ok = data.state === 'done';
+  $('progress').innerHTML = `<h2>${running ? 'Building…' : ok ? 'Done' : 'It did not work'} <small style="color:var(--dim)">${esc(data.id || '')}${data.seconds != null ? ` · ${data.seconds} s` : ''}</small></h2>
+    ${running ? `<div class="bar"><i></i></div><p>${esc(data.expect || '')}</p>` : ''}
+    ${!running && !ok ? '<div class="note">Nothing was installed. The deck list is as it was.</div>' : ''}
+    <pre class="log">${esc((data.lines || []).join('\n'))}</pre>
+    ${running ? '' : `<p>${ok ? `<button class="btn go" data-act="loadnew" data-id="${esc(data.id)}">Load this deck now</button> ` : ''}<button class="btn" data-act="back">Back to the decks</button></p><p class="msg" id="pgMsg"></p>`}`;
+  const log = $('progress').querySelector('pre'); log.scrollTop = log.scrollHeight;
+  if (running) pollTimer = setTimeout(poll, 2000);
+}
+$('progress').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  if (b.dataset.act === 'back') showTab('decks');
+  else if (b.dataset.act === 'loadnew') {
+    const r = await fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+    $('pgMsg').textContent = r.msg || '';
+  }
+});
+
+start();

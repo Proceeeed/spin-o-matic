@@ -22,6 +22,8 @@ The deck builder (host only, see host_api.py): off until personal/settings.json 
   POST /api/host/preview {recipe}  -> the cards a recipe would give and what it left out; writes nothing
   POST /api/host/build {recipe, lookup}  -> saves the recipe as the host's own and builds it in the background (one build at a time)
   GET  /api/host/status            -> the build's progress and result
+  GET  /api/host/decks             -> the installed decks (and the host's own recipes, to edit)
+  POST /api/host/rebuild {id, lookup}    -> build an installed deck again
   POST /api/host/delete {id}       -> remove a deck (not the one loaded)
 
 Settings (environment or the repo's .env): MUSIC_PATH, JUKEBOX_PORT (8877), JUKEBOX_AUDIO_DEVICE ("auto", or an mpv
@@ -486,6 +488,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.host_ok(): return
             if p == '/api/host/sources': code, obj = HOST.sources()
             elif p == '/api/host/status': code, obj = HOST.status()
+            elif p == '/api/host/decks': code, obj = HOST.decks()
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if self.path.startswith('/api/'): return self.send_error(404)
@@ -502,6 +505,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif not self.host_ok(): return
             elif p == '/api/host/preview': code, obj = HOST.preview(body.get('recipe'))
             elif p == '/api/host/build': code, obj = HOST.build(body.get('recipe'), bool(body.get('lookup')))
+            elif p == '/api/host/rebuild': code, obj = HOST.rebuild(body.get('id'), bool(body.get('lookup')))
             elif p == '/api/host/delete': code, obj = HOST.delete(body.get('id'))
             else: return self.send_error(404)
             return self.send_json(obj, code)

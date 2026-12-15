@@ -480,11 +480,11 @@ phone.addEventListener('change', rebuildKeepingPlace);
 /* ---------- decks ----------
    decks/index.json lists the decks built from recipes/ (tools/build_decks.py); the chosen one is remembered on this device. */
 const getJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
-async function loadDeck(id, { announce, keepPage } = {}) {
-  const d = await getJSON(`decks/${id}.json`);
+async function loadDeck(id, opts) { showDeck(await getJSON(`decks/${id}.json`), id, opts); }
+function showDeck(d, id, { announce, keepPage } = {}) {
   const at = keepPage && pages[pageIndex] ? pages[pageIndex][0].letter : null;
   LETTERS = d.letters; deck = d.records; deckId = id; deckName = d.name; deckStamp = seenStamp;
-  try { localStorage.setItem('jukeboxDeck', id); } catch (e) { /* private mode: not remembered */ }
+  if (!flags.has('preview')) { try { localStorage.setItem('jukeboxDeck', id); } catch (e) { /* private mode: not remembered */ } }
   recent.length = 0; setPending(null);
   buildKeypad(); buildPages(); showPage(at ? Math.max(0, pageOfLetter(at)) : 0); syncQueuedMarks(); updateTicker();
   if (announce) toast(`Loaded: ${d.name}`);
@@ -517,7 +517,13 @@ $('adminClose').addEventListener('click', closeAdmin);
 $('admin').addEventListener('click', (e) => { if (e.target === $('admin')) closeAdmin(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdmin(); });
 
-getJSON('decks/index.json').then(async (idx) => {
+/* ?preview=1 is for the deck builder page (builder.html): this page shows whatever deck the builder sends it, exactly as guests would see it. */
+if (flags.has('preview')) {
+  loadStyles().then(() => {
+    addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'spin-preview') showDeck(e.data.deck, 'preview'); });
+    parent.postMessage({ type: 'spin-preview-ready' }, location.origin);
+  });
+} else getJSON('decks/index.json').then(async (idx) => {
   deckIndex = idx.decks.slice().sort((a, b) => a.order - b.order);
   let want = flags.get('deck'); try { want = want || localStorage.getItem('jukeboxDeck'); } catch (e) { /* ignore */ }
   let st = null;

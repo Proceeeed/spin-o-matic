@@ -436,6 +436,11 @@ def fill_cards(songs, need, sc, per_artist, avoid):
             out.append(c); taken.add(id(c)); n.update(c['artists'])
     return out
 
+class ShortSource(SystemExit):
+    """The source gave too few cards and the recipe does not say what to do. The deck-building screen turns this into a question."""
+    def __init__(self, have, total, message):
+        super().__init__(message); self.have, self.total = have, total
+
 SIMILAR = {1: 'by the same artists', 2: 'same genre and decade', 3: 'same decade', 4: 'same genre', 5: 'anything left'}
 
 def fill_short(r, main, total, seed, sc):
@@ -444,7 +449,7 @@ def fill_short(r, main, total, seed, sc):
     need = total - have
     what = f"{r['name']}: the source gives only {have} cards ({have * 2} songs) for a deck of {total}."
     if short in ('filler', 'ask'):
-        sys.exit(f'{what} Say what to do about it: "short" can be "round" (a smaller deck), "random", "similar" or "playlists" (top up from others).')
+        raise ShortSource(have, total, f'{what} Say what to do about it: "short" can be "round" (a smaller deck), "random", "similar" or "playlists" (top up from others).')
     if short == 'round':
         size = have // 10 * 10
         if size < 20: sys.exit(f'{what} Rounded down to whole pages that is {size} cards, under the minimum of 20 (one spread, 40 songs): it needs filling, with "random", "similar" or "playlists".')
@@ -538,6 +543,7 @@ def preview(path):
     try:
         load(args[0] if args else J.NAVIDROME_DB)
         recs = build(r)
+    except ShortSource as e: return answer({'ok': False, 'problems': [str(e.code)], 'short': {'have': e.have, 'total': e.total}})
     except SystemExit as e: return answer({'ok': False, 'problems': [str(e.code)]})
     answer({'ok': True, 'id': r['id'], 'name': r['name'], 'about': R.describe(r), 'cards': len(recs), 'letters': LETTERS[:len(recs) // 5],
             'records': recs, 'warnings': notes, **EXTRA})

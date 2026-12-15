@@ -326,3 +326,4 @@ body {
 .admin-btn.go { background: linear-gradient(180deg, #b9f3c2, #6fd884); }
 .admin-btn:active { transform: translateY(2px); }
 .admin-confirm[hidden] { display: none; }
+.admin-link { display: block; padding: 14px 8px 4px; text-align: center; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; text-decoration: none; }
