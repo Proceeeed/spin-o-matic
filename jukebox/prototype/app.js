@@ -15,6 +15,18 @@ function familyOf(genre) {
 }
 
 const $ = (id) => document.getElementById(id);
+
+/* The stage: the page is drawn at a fixed size (768 px high; 1024 to 1365 wide, following the screen's shape between 4:3 and 16:9)
+   and scaled to fit, with dark bars where the screen is a different shape. A portrait or near-square screen gets a notice instead. */
+const STAGE_H = 768;
+function fitStage() {
+  const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
+  const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H), app = $('app');
+  app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
+  app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
+  document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
+}
+fitStage(); addEventListener('resize', fitStage); addEventListener('orientationchange', fitStage);
 const book = $('book'), dots = $('dots');
 const prevBtns = [...document.querySelectorAll('.nav.prev')], nextBtns = [...document.querySelectorAll('.nav.next')];
 

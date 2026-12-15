@@ -41,7 +41,7 @@ ln -sf ~/spin-o-matic/jukebox/service/spin-o-matic.service ~/.config/systemd/use
 systemctl --user daemon-reload && systemctl --user enable --now spin-o-matic
 loginctl enable-linger $USER
 ```
-Then open `http://<computer's address>:8877` in a web browser on any screen that can reach the computer over your home network: a tablet, laptop, monitor or TV. The jukebox is built for landscape screens from 4:3 (an iPad) to 16:9, at least 1024 by 700 pixels. Phones are not supported. It only sends picks; the computer plays the music through its own speakers. If there is a firewall, allow that port on your home network only.
+Then open `http://<computer's address>:8877` in a web browser on any screen that can reach the computer over your home network: a tablet, laptop, monitor or TV. The jukebox is for landscape screens only, from 4:3 (an iPad) to 16:9. It draws a fixed-size stage and scales it to fit the screen, so it looks the same on a small tablet and a large monitor, with dark bars where the screen is a different shape. Portrait screens, phones and very small windows get a "turn the screen sideways" notice. It only sends picks; the computer plays the music through its own speakers. If there is a firewall, allow that port on your home network only.
 There is no login, so do not expose it to the internet.
 
 ## Using it
