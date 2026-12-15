@@ -26,7 +26,9 @@ if (location.search.includes('preview')) lampMode = 'auto';             // the b
 function fitStage() {
   const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
   const forced = lampMode === 'on' || location.search.includes('lamps');   // on: show the side lights even where the screen has no bars (the picture shrinks)
-  const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H) * (forced ? 0.72 : 1), app = $('app');
+  const w = Math.round(STAGE_H * shape), fit = Math.min(vw / w, vh / STAGE_H), app = $('app');
+  // forced: only on a screen with no side bars of its own, shrink the picture just enough to leave 150 px bars; a wide screen is left exactly as it is
+  const s = forced && (vw - w * fit) / 2 < 70 ? Math.min(fit, (vw - 300) / w) : fit;
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
   document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
