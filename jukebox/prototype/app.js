@@ -26,17 +26,19 @@ function fitStage() {
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
   document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
-  sideLights(Math.floor((vw - w * s) / 2), vh);
+  sideLights(Math.floor((vw - w * s) / 2), vh, s);
 }
+addEventListener('load', fitStage);                                      // the ticker's final height is known once fonts are in
 
 /* Easter egg: on a screen wider than 16:9 the dark bars at the sides hold Wurlitzer-style lights. Beside the stage is an amber glass tube
    with single-file bubbles rising from the bottom to the chrome cap at the top; outside it is a frosted white glass lamp lit by a rainbow that
    travels upward while a song plays. The bubbles rise faster than the rainbow and take on its colour as they pass through it. */
-const CAP_H = 58;                       // the chrome cap at the top of each lamp
+const CAP_LIP = 7;                      // the side caps hang this many stage pixels below the ticker, so they read as separate coved pieces
 const lamps = { on: false, H: 0, tg: 0, lit: 0, last: 0, raf: 0, bubbles: [], glows: [] };
-function sideLights(bar, vh) {
-  const on = bar >= 70, H = Math.max(0, vh - CAP_H), tw = 34, edge = 10, gap = 10, fw = bar - 2 * edge - tw - gap;
-  const key = on ? `${bar}x${vh}` : '';
+function sideLights(bar, vh, scale) {
+  const tk = (document.querySelector('.ticker') || { offsetHeight: 56 }).offsetHeight, capH = Math.round((tk + CAP_LIP) * scale);
+  const on = bar >= 70, H = Math.max(0, vh - capH), tw = 34, edge = 10, gap = 10, fw = bar - 2 * edge - tw - gap;
+  const key = on ? `${bar}x${vh}x${capH}` : '';
   lamps.on = on;
   for (const id of ['lampL', 'lampR']) $(id).classList.toggle('on', on);
   if (!on) { cancelAnimationFrame(lamps.raf); lamps.raf = 0; return; }
@@ -47,7 +49,7 @@ function sideLights(bar, vh) {
       lamp.style.width = bar + 'px'; lamp.style[left ? 'left' : 'right'] = '0'; lamp.style[left ? 'right' : 'left'] = 'auto';
       const tubeX = hasFrost ? (left ? edge + fw + gap : edge) : Math.round((bar - tw) / 2), frostX = left ? edge : edge + tw + gap;
       lamp.style.setProperty('--tx', tubeX + 'px'); lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--fx', frostX + 'px'); lamp.style.setProperty('--fw', fw + 'px');
-      lamp.classList.toggle('no-frost', !hasFrost); lamp.style.setProperty('--cap', CAP_H + 'px');
+      lamp.classList.toggle('no-frost', !hasFrost); lamp.style.setProperty('--cap', capH + 'px'); lamp.style.setProperty('--u', scale + 'px');
       lamp.innerHTML = '<div class="cap"></div><div class="frost"><i class="glow"></i></div><div class="tube"></div>';
       const glow = lamp.querySelector('.glow'), tube = lamp.querySelector('.tube');
       glow.style.backgroundSize = `100% ${H}px`; lamps.glows.push(glow);

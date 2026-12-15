@@ -324,7 +324,14 @@ body.too-narrow #rotate { display: flex; }
    travelling rainbow lights while a song plays. app.js moves the bubbles and the rainbow. */
 .lamp { display: none; position: fixed; top: 0; bottom: 0; z-index: 0; pointer-events: none; }
 .lamp.on { display: block; }
-.lamp .cap { position: absolute; left: 0; right: 0; top: 0; height: var(--cap, 58px); z-index: 3; background: var(--chrome); border-bottom: 3px solid #e4e8eb; box-shadow: 0 4px 8px rgba(0,0,0,.55); }
+.lamp .cap { position: absolute; left: 0; right: 0; top: 0; height: var(--cap, 58px); z-index: 3;
+  /* the same ribbed chrome as the ticker, a little out of step with it and hanging a lip lower, so it reads as a separate coved piece (--u is the stage scale, in px) */
+  background:
+    linear-gradient(90deg, rgba(0,0,0,.5) 0, transparent 14%, transparent 86%, rgba(0,0,0,.5) 100%),
+    repeating-linear-gradient(180deg, #fbfcfd 0 calc(2 * var(--u, 1px)), #c9cfd5 calc(2 * var(--u, 1px)) calc(4 * var(--u, 1px)), #7a828a calc(4 * var(--u, 1px)) calc(5 * var(--u, 1px)), #15181c calc(5 * var(--u, 1px)) calc(6 * var(--u, 1px)), #5d656d calc(6 * var(--u, 1px)) calc(7 * var(--u, 1px)), #d7dce1 calc(7 * var(--u, 1px)) calc(9 * var(--u, 1px)));
+  background-position: 0 calc(3 * var(--u, 1px)), 0 calc(3 * var(--u, 1px));
+  box-shadow: 0 4px 9px rgba(0,0,0,.6), inset 0 -3px 4px rgba(0,0,0,.45), inset 0 -1px 0 #eef1f3, inset 0 3px 5px rgba(0,0,0,.35); }
+#lampL .cap { border-bottom-right-radius: calc(16 * var(--u, 1px)); } #lampR .cap { border-bottom-left-radius: calc(16 * var(--u, 1px)); }
 .lamp .tube, .lamp .frost { position: absolute; top: var(--cap, 58px); bottom: 0; overflow: hidden; box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047; }
 .lamp .tube { left: var(--tx); width: var(--tw, 34px); background: linear-gradient(90deg, #4a2200 0%, #b85f00 16%, #ffb040 40%, #ffdc90 50%, #ff9a1a 66%, #6a3300 100%); }
 .lamp .tube::after { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, rgba(255,255,255,.45) 0 8%, transparent 22% 72%, rgba(0,0,0,.4) 100%); }
