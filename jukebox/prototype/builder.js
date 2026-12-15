@@ -95,7 +95,7 @@ $('decksView').addEventListener('click', async (e) => {
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false;
 
-const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [], genreAll: false,
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [], genreAll: false, holiday: false,
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
@@ -110,7 +110,7 @@ async function newDeck(model) {
 }
 const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist']);
 function editDeck(d) {
-  const r = d.recipe, n = freshModel();
+  let r = d.recipe; const n = freshModel();
   n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
   Object.assign(n, { id: r.id, name: r.name, blurb: r.blurb || '', editing: true, rank: r.rank || 'popularity', pages: (r.cards || 240) / 10, seed: r.seed == null ? null : r.seed });
   const s = r.source || { type: 'library' };
@@ -119,6 +119,9 @@ function editDeck(d) {
   const unesc = (x) => x.replace(/\\(.)/g, '$1'), known = new Set((sources && sources.genres_all || []).map((g) => g.name)), words = [];
   for (const key of ['genre', 'genre_any']) {
     if (!r[key]) continue;
+    if (key === 'genre_any' && /(^|\|)\^holiday\$(\||$)/.test(r[key])) {                       // the Holiday songs entry
+      n.holiday = true; r = { ...r, genre_any: r.genre_any.replace(/^\^holiday\$\|?|\|\^holiday\$/, '') }; if (!r.genre_any) continue;
+    }
     const pk = r[key].match(/^\^\(((?:\\.|[^)\\])*)\)\$(?:\|(.*))?$/);                 // ^(Name|Name)$ is a genre list; anything after a | is typed words
     const names = pk ? pk[1].split(/(?<!\\)\|/).map(unesc) : [];
     if (pk && names.every((x) => known.has(x))) { n.genrePick.push(...names); if (pk[2]) words.push(...pk[2].split('|').map(unesc)); }
@@ -171,16 +174,17 @@ function stepSource() {
 /* 2. Filters */
 const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);
 function genrePicker() {
+  const hol = sources.holiday ? `<label class="pick gp" data-n="holiday songs christmas"><input type="checkbox" data-f="holiday" ${m.holiday ? 'checked' : ''}><b>Holiday songs</b> <small style="color:var(--dim)">${fmt(sources.holiday)}, any song tagged Christmas or holiday in any genre${sources.skip_pattern ? ', kept off regular decks by your settings' : ''}</small></label>` : '';
   const gs = [...((m.genreAll ? sources.genres_all : sources.genres) || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));   // alphabetical
-  if (!gs.length) return '';
+  if (!gs.length && !hol) return '';
   const list = gs.map((g) => `<label class="pick gp" data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" data-f="genrePick" value="${esc(g.name)}" ${m.genrePick.includes(g.name) ? 'checked' : ''}>${esc(g.name)} <small style="color:var(--dim)">${fmt(g.songs)}${m.genreAll && !g.first ? ', not a first genre' : ''}${g.hidden ? ', kept off regular decks by your settings' : ''}</small></label>`).join('');
   return `<div class="row" style="align-items:flex-start"><label>Genres in your library</label><div style="flex:1;min-width:260px">
     <input type="text" data-f="genreFind" placeholder="Find a genre" style="width:100%;margin-bottom:6px">
     <label class="pick"><input type="checkbox" data-f="genreAll" ${m.genreAll ? 'checked' : ''}>Show every genre tag, not just each song's first <small style="color:var(--dim)">(${fmt((sources.genres_all || []).length)} in all, a long-list view)</small></label>
-    <div id="gpList" style="max-height:230px;overflow:auto;border:1px solid var(--line, #444);border-radius:6px;padding:4px 10px;columns:2 240px">${list}</div>
+    <div id="gpList" style="max-height:230px;overflow:auto;border:1px solid var(--line, #444);border-radius:6px;padding:4px 10px;columns:2 240px">${hol}${list}</div>
     <small id="gpCount" style="color:var(--dim)">${genreCountText()}</small></div></div>`;
 }
-const genreCountText = () => m.genrePick.length ? `${m.genrePick.length} chosen${m.genreAll ? '' : `, ${fmt(genreSongs())} songs`}. A first genre matches the song's first genre only; any other tag matches wherever it appears.` : 'Tick any number of genres, or leave all unticked for no genre filter.';
+const genreCountText = () => m.holiday && !m.genrePick.length ? `Holiday songs chosen (${fmt(sources.holiday)} songs).` : m.genrePick.length ? `${m.genrePick.length} chosen${m.genreAll ? '' : `, ${fmt(genreSongs())} songs`}. A first genre matches the song's first genre only; any other tag matches wherever it appears.` : 'Tick any number of genres, or leave all unticked for no genre filter.';
 function stepFilters() {
   return `<h2>Narrow it down <small style="color:var(--dim)">(all optional)</small></h2>
     <div class="row"><label>Years</label><input type="number" data-f="yearFrom" value="${esc(m.yearFrom)}" placeholder="from" style="width:110px"> to <input type="number" data-f="yearTo" value="${esc(m.yearTo)}" placeholder="to" style="width:110px"></div>
@@ -229,10 +233,11 @@ function recipe(forPreview) {
   const list = (a) => `^(${a.map(esc2).join('|')})$`, anyParts = [];
   if (first.length) r.genre = list(first);                                                  // a first genre: matched on the song's first genre only
   if (other.length) anyParts.push(list(other));                                             // any other tag: matched on every genre of the song
+  if (m.holiday) anyParts.push('^holiday$');                                                // the Holiday songs entry: the builder's own holiday mark
   if (words.length) anyParts.push(m.genreRaw ? m.genre : words.map(esc2).join('|'));        // typed words: any genre of the song contains them
   if (anyParts.length) r.genre_any = anyParts.join('|');
   const skip = sources.skip_pattern && new RegExp(sources.skip_pattern, 'i');                // genres the settings keep off the decks: asking for one by name allows it
-  if (skip && [...m.genrePick, ...words].some((x) => skip.test(x))) r.allow_genre = sources.skip_pattern;
+  if (skip && (m.holiday || [...m.genrePick, ...words].some((x) => skip.test(x)))) r.allow_genre = sources.skip_pattern;
   const ex = m.exclude.split(/[,\n]+/).map((w) => w.trim()).filter(Boolean);
   if (ex.length) r.exclude_artist = ex;
   if (m.maxArtist) r.max_per_artist = +m.maxArtist;
@@ -307,6 +312,7 @@ $('prev').addEventListener('click', () => { step = Math.max(0, step - 1); render
 function field(e) {
   const t = e.target, f = t.dataset.f; if (!f) return;
   const v = t.type === 'checkbox' ? t.checked : t.value;
+  if (f === 'holiday') { m.holiday = v; m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return; }
   if (f === 'genreAll') { m.genreAll = v; renderStep(); return; }
   if (f === 'genreFind') { const q = v.trim().toLowerCase(); document.querySelectorAll('#gpList .gp').forEach((l) => { l.hidden = !!q && !l.dataset.n.includes(q); }); return; }
   if (f === 'genrePick') {

@@ -28,6 +28,7 @@ def sources():
     every = collections.Counter(x.strip() for t in T.values() if not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')) for x in set(t.get('Genres') or []))
     every.pop('', None)
     genres_all = [{'name': g, 'songs': n, 'hidden': bool(J.SKIPGENRE.search(g)), 'first': g in firsts} for g, n in sorted(every.items(), key=lambda x: (-x[1], x[0].lower()))]
+    holiday = sum(1 for t in T.values() if t.get('Holiday') and not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')))     # songs tagged Christmas or holiday in any genre, or before a re-tagging
     genres = [{'name': g, 'songs': n, 'hidden': bool(J.SKIPGENRE.search(g))} for g, n in sorted(firsts.items(), key=lambda x: (-x[1], x[0].lower()))]
     return {'ok': True, 'songs': len(T), 'accounts': [u[1] for u in J.navidrome_users(db)], 'account': uname, 'notes': list(dict.fromkeys(J.NOTES)),
             'playlists': [{'name': n, 'owner': p['owner'], 'songs': len(p['songs'])} for n, p in sorted(J.navidrome_playlists(db).items())],
@@ -35,7 +36,7 @@ def sources():
             'rated': {str(k): rated.get(k, 0) for k in range(1, 6)},
             'imported_ratings': sum(1 for t in T.values() if t.get('RatingFrom') == 'imported'),
             'played': sum(1 for t in T.values() if t.get('Plays')),
-            'genres': genres, 'genres_all': genres_all, 'skip_pattern': J.config.skip_genres() or '',
+            'genres': genres, 'genres_all': genres_all, 'holiday': holiday, 'skip_pattern': J.config.skip_genres() or '',
             'health': B.health()}
 
 
