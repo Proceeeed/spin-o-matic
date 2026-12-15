@@ -269,6 +269,7 @@ function syncKeys() {
 /* ---------- keypad ---------- */
 function buildKeypad() {
   $('letters').innerHTML = [...new Set(LETTERS.map((L) => L[0]))].map((L) => `<button class="key" data-base="${L}" data-letter="${L}">${L}</button>`).join('');
+  $('letters').style.setProperty('--kn', new Set(LETTERS.map((L) => L[0])).size);          // the keypad centres itself around the keys it has
   $('numkeys').innerHTML = Array.from({ length: 10 }, (_, i) => `<button class="key" data-num="${i + 1}">${i + 1}</button>`).join('');
 }
 function setPending(L) {
@@ -428,6 +429,7 @@ function updateTicker() {
   pp.classList.toggle('idle', !nowPlaying); pp.classList.toggle('playing', !!nowPlaying && !paused); pp.setAttribute('aria-label', !nowPlaying ? 'Start random play' : paused ? 'Resume' : 'Pause');
   nowLabel.textContent = nowPlaying && paused ? 'PAUSED' : nowPlaying && nowPlaying.random ? 'RANDOM' : 'NOW PLAYING';
   tickerEl.classList.toggle('is-paused', !!nowPlaying && paused);
+  tickerEl.classList.toggle('is-playing', !!nowPlaying && !paused);                       // lights the logo
   tickerEl.classList.toggle('is-random', !!nowPlaying && !!nowPlaying.random && !paused);
   $('tickerText').textContent = nowPlaying
     ? `${nowPlaying.code}  •  "${nowPlaying.title}"  •  ${nowPlaying.artist}`
