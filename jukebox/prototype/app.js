@@ -17,8 +17,6 @@ function familyOf(genre) {
 const $ = (id) => document.getElementById(id);
 const book = $('book'), dots = $('dots');
 const prevBtns = [...document.querySelectorAll('.nav.prev')], nextBtns = [...document.querySelectorAll('.nav.next')];
-const wide = matchMedia('(min-width: 900px) and (orientation: landscape)');   // two pages up (a spread)
-const phone = matchMedia('(max-width: 600px)');                                // one column per page
 
 let LETTERS = [], deck = [], pages = [], pageIndex = 0, turning = false;
 let queue = [], nowPlaying = null, lastPickAt = 0, pendingLetter = null, pendingTimer = null;
@@ -30,11 +28,11 @@ const PAUSE_STOP_MS = 5 * 60 * 1000;
 const REPEAT_GAP = 15;                      // a song can be picked again once this many songs have played since
 const tickerEl = document.querySelector('.ticker'), nowLabel = document.querySelector('.now-label');
 
-const colsPerPage = () => (phone.matches ? 1 : 2);
-const step = () => (wide.matches ? 2 : 1);      // pages visible at once
+const colsPerPage = () => 2;                    // a page is two columns; landscape screens only, so always a spread of two pages
+const step = () => 2;                           // pages visible at once
 
 /* ---------- pages ---------- */
-// A page = one or two columns of 5 strips. Wide landscape shows two pages (a spread); portrait shows one.
+// A page = two columns of 5 strips. The screen always shows two pages (a spread); phones and portrait screens are not supported.
 function buildPages() {
   const columns = LETTERS.map((letter, ci) => ({ letter, records: deck.slice(ci * PER_COL, ci * PER_COL + PER_COL) }));
   pages = [];
@@ -189,9 +187,8 @@ const half = (side, page) => { const h = document.createElement('div'); h.classN
 function showPage(i) {
   book.innerHTML = '';
   pageIndex = viewStart(i);
-  book.classList.toggle('single', !wide.matches);
-  if (wide.matches) book.appendChild(half('left', pages[pageIndex]));
-  book.appendChild(half('right', wide.matches ? pages[pageIndex + 1] : pages[pageIndex]));
+  book.appendChild(half('left', pages[pageIndex]));
+  book.appendChild(half('right', pages[pageIndex + 1]));
   syncNav(); syncQueuedMarks();
   requestAnimationFrame(() => fitAll(book));
 }
@@ -202,7 +199,7 @@ function goTo(target) {
   target = viewStart(target);
   if (turning || target === pageIndex || target < 0 || target >= pages.length) return;
   turning = true;
-  const dir = target > pageIndex ? 1 : -1, from = pageIndex, two = wide.matches;
+  const dir = target > pageIndex ? 1 : -1, from = pageIndex;
   const leftHalf = () => book.querySelector('.half.left'), rightHalf = () => book.querySelector('.half.right');
   const swap = (h, page) => { h.replaceChildren(pageEl(page)); };
   const sheet = document.createElement('div');
@@ -210,25 +207,16 @@ function goTo(target) {
   const face = (cls, page) => { const f = document.createElement('div'); f.className = 'face ' + cls; f.appendChild(pageEl(page)); return f; };
   let frames, finish;
 
-  if (two && dir > 0) {            // right page lifts and lands on the left; new pages appear beneath
+  if (dir > 0) {                   // right page lifts and lands on the left; new pages appear beneath
     sheet.append(face('front', pages[from + 1]), face('back', pages[target]));
     swap(rightHalf(), pages[target + 1]);
     frames = [{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }];
     finish = () => swap(leftHalf(), pages[target]);
-  } else if (two) {                // left page lifts and lands on the right
+  } else {                         // left page lifts and lands on the right
     sheet.append(face('front', pages[target + 1]), face('back', pages[from]));
     swap(leftHalf(), pages[target]);
     frames = [{ transform: 'rotateY(-180deg)' }, { transform: 'rotateY(0deg)' }];
     finish = () => swap(rightHalf(), pages[target + 1]);
-  } else if (dir > 0) {            // portrait: page peels away to the left, next waits beneath
-    sheet.append(face('front', pages[from]));
-    swap(rightHalf(), pages[target]);
-    frames = [{ transform: 'rotateY(0deg)', opacity: 1 }, { transform: 'rotateY(-110deg)', opacity: 0 }];
-    finish = () => {};
-  } else {                         // portrait: previous page swings back in over the top
-    sheet.append(face('front', pages[target]));
-    frames = [{ transform: 'rotateY(-110deg)', opacity: 0 }, { transform: 'rotateY(0deg)', opacity: 1 }];
-    finish = () => swap(rightHalf(), pages[target]);
   }
   rightHalf().appendChild(sheet);
   pageIndex = target; syncNav();
@@ -238,9 +226,8 @@ function goTo(target) {
   const sf = sheet.querySelector('.front .shade'), sb = sheet.querySelector('.back .shade');
   const opts = { duration: TURN_MS, easing: EASE, fill: 'forwards' };
   const fwd = (el, from0, to) => el && el.animate([{ opacity: from0 }, { opacity: to }], opts);
-  if (two && dir > 0) { fwd(sf, 0, .75); fwd(sb, .75, 0); }
-  else if (two) { fwd(sf, .75, 0); fwd(sb, 0, .75); }
-  else { fwd(sf, dir > 0 ? 0 : .75, dir > 0 ? .75 : 0); }
+  if (dir > 0) { fwd(sf, 0, .75); fwd(sb, .75, 0); }
+  else { fwd(sf, .75, 0); fwd(sb, 0, .75); }
   sheet.animate(frames, opts).finished.then(() => {
     finish(); sheet.remove(); turning = false; syncQueuedMarks(); fitAll(book);
   });
@@ -300,11 +287,6 @@ $('numbers').addEventListener('click', (e) => {
   const code = pendingLetter + k.dataset.num;
   setPending(null);
   select(code);
-  if (!wide.matches) $('keypad').classList.remove('open');
-});
-$('kpToggle').addEventListener('click', () => {
-  const open = $('keypad').classList.toggle('open');
-  $('kpToggle').setAttribute('aria-expanded', open);
 });
 
 /* ---------- selection and queue ----------
@@ -394,7 +376,6 @@ function set86(on) {
   $('eighty').hidden = !on;
   if (on) {
     eightyTimer = setTimeout(() => set86(false), 30000);      // never leave it armed for the next guest
-    if (!wide.matches) $('keypad').classList.remove('open');
   }
 }
 function remove86(code) {
@@ -471,14 +452,6 @@ book.addEventListener('pointerup', (e) => {
 addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') goTo(pageIndex + step()); if (e.key === 'ArrowLeft') goTo(pageIndex - step()); });
 
 /* ---------- boot ---------- */
-function rebuildKeepingPlace() {
-  const first = pages[pageIndex] ? pages[pageIndex][0].letter : LETTERS[0];
-  buildPages();
-  showPage(Math.max(0, pageOfLetter(first)));
-}
-wide.addEventListener('change', rebuildKeepingPlace);
-phone.addEventListener('change', rebuildKeepingPlace);
-
 /* ---------- decks ----------
    decks/index.json lists the decks built from recipes/ (tools/build_decks.py); the chosen one is remembered on this device. */
 const getJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
