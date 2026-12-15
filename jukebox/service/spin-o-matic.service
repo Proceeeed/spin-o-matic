@@ -1,0 +1,16 @@
+# systemd USER unit for the Spin-O-Matic playback service (needs PipeWire from the same user session).
+# Install:  mkdir -p ~/.config/systemd/user && ln -sf ~/spin-o-matic/jukebox/service/spin-o-matic.service ~/.config/systemd/user/
+#           systemctl --user daemon-reload && systemctl --user enable --now spin-o-matic
+# Linger must be on for the user (loginctl enable-linger $USER) so it starts at boot without a login.
+[Unit]
+Description=Spin-O-Matic playback service
+After=pipewire.service pipewire-pulse.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/spin-o-matic/jukebox/service/jukebox_service.py
+Restart=always
+RestartSec=3
+# The service exits if the music drive is not mounted yet; Restart= retries until it is.
+
+[Install]
+WantedBy=default.target

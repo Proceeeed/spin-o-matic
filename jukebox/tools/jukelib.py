@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config
 CACHE = os.path.join(HERE, '..', 'data', 'lookup_cache.json')
-UA = 'JukeboxDeckBuilder/0.1 (+https://github.com/Proceeeed/jukebox)'
+UA = 'SpinOMaticDeckBuilder/0.1 (+https://github.com/Proceeeed/spin-o-matic)'
 
 # Alternate versions. Not excluded: the builder only prefers the plain version when the same song has several.
 BAD = re.compile(r'\b(live|remix|mix|demo|skit|intro|outro|interlude|instrumental|karaoke|commentary|radio edit|medley|session|unplugged|acapella|a cappella|rehearsal|take \d+|alternate|alt\.)\b|\(live|\[live', re.I)

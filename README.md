@@ -17,8 +17,8 @@ This is an early release, made for people comfortable with a command line.
 
 ## Install
 ```
-git clone <this repository> ~/jukebox
-cd ~/jukebox
+git clone https://github.com/Proceeeed/spin-o-matic.git ~/spin-o-matic
+cd ~/spin-o-matic
 cp .env.example .env                                   # then fill it in
 
 python3 -I jukebox/tools/check_library.py              # 1. can your library fill the decks? (a few seconds, no network)
@@ -31,8 +31,8 @@ python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume 
 Start it, and have it start with the computer:
 ```
 mkdir -p ~/.config/systemd/user
-ln -sf ~/jukebox/jukebox/service/jukebox.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now jukebox
+ln -sf ~/spin-o-matic/jukebox/service/spin-o-matic.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now spin-o-matic
 loginctl enable-linger $USER
 ```
 Then open `http://<computer's address>:8877` in a web browser on any screen that can reach the computer over your home network: a tablet, laptop, monitor or TV. The jukebox is built for landscape screens from 4:3 (an iPad) to 16:9, at least 1024 by 700 pixels. Phones are not supported. It only sends picks; the computer plays the music through its own speakers. If there is a firewall, allow that port on your home network only.
