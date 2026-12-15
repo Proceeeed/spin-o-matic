@@ -95,7 +95,7 @@ $('decksView').addEventListener('click', async (e) => {
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false;
 
-const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false,
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [],
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
@@ -116,7 +116,14 @@ function editDeck(d) {
   const s = r.source || { type: 'library' };
   n.srcType = s.type || 'library'; n.playlists = s.playlists || []; n.minRating = s.min_rating || 5;
   if (r.years) { n.yearFrom = r.years[0]; n.yearTo = r.years[1]; }
-  if (r.genre) { if (/^[\w &'|-]+$/.test(r.genre)) n.genre = r.genre.split('|').join(', '); else { n.genre = r.genre; n.genreRaw = true; } }
+  if (r.genre) {
+    const unesc = (x) => x.replace(/\\(.)/g, '$1'), known = new Set((sources && sources.genres || []).map((g) => g.name));
+    const pk = r.genre.match(/^\^\(((?:\\.|[^)\\])*)\)\$(?:\|(.*))?$/);                 // ^(Name|Name)$ is the genre list; anything after a | is typed words
+    const names = pk ? pk[1].split(/(?<!\\)\|/).map(unesc) : [];
+    if (pk && names.every((x) => known.has(x))) { n.genrePick = names; n.genre = (pk[2] || '').split('|').map(unesc).join(', '); }
+    else if (/^[\w &'|-]+$/.test(r.genre)) n.genre = r.genre.split('|').join(', ');
+    else { n.genre = r.genre; n.genreRaw = true; }
+  }
   n.exclude = (r.exclude_artist || []).join(', '); n.maxArtist = r.max_per_artist || '';
   if (r.short) n.short = r.short; n.shortList = r.short_playlists || [];
   $('decksView').hidden = true; $('wizard').hidden = false; [...$('tabs').children].forEach((b) => b.classList.remove('on'));
@@ -160,10 +167,22 @@ function stepSource() {
     ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}`;
 }
 /* 2. Filters */
+const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);
+function genrePicker() {
+  const gs = sources.genres || [];
+  if (!gs.length) return '';
+  const list = gs.map((g) => `<label class="pick gp" data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" data-f="genrePick" value="${esc(g.name)}" ${m.genrePick.includes(g.name) ? 'checked' : ''}>${esc(g.name)} <small style="color:var(--dim)">${fmt(g.songs)}${g.hidden ? ', kept off regular decks by your settings' : ''}</small></label>`).join('');
+  return `<div class="row" style="align-items:flex-start"><label>Genres in your library</label><div style="flex:1;min-width:260px">
+    <input type="text" data-f="genreFind" placeholder="Find a genre" style="width:100%;margin-bottom:6px">
+    <div id="gpList" style="max-height:230px;overflow:auto;border:1px solid var(--line, #444);border-radius:6px;padding:4px 10px;columns:2 240px">${list}</div>
+    <small id="gpCount" style="color:var(--dim)">${genreCountText()}</small></div></div>`;
+}
+const genreCountText = () => m.genrePick.length ? `${m.genrePick.length} chosen, ${fmt(genreSongs())} songs. Only each song's first genre counts.` : 'Tick any number of genres, or leave all unticked for no genre filter. Only each song\'s first genre counts.';
 function stepFilters() {
   return `<h2>Narrow it down <small style="color:var(--dim)">(all optional)</small></h2>
     <div class="row"><label>Years</label><input type="number" data-f="yearFrom" value="${esc(m.yearFrom)}" placeholder="from" style="width:110px"> to <input type="number" data-f="yearTo" value="${esc(m.yearTo)}" placeholder="to" style="width:110px"></div>
-    <div class="row"><label>Genres</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, funk" style="flex:1;min-width:260px"></div>
+    ${genrePicker()}
+    <div class="row"><label>Or type words</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, funk (matches any genre containing them)" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Leave out artists</label><input type="text" data-f="exclude" value="${esc(m.exclude)}" placeholder="names, separated by commas" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Cards per artist</label><select data-f="maxArtist"><option value="">Automatic</option><option value="1" ${m.maxArtist == 1 ? 'selected' : ''}>1</option><option value="2" ${m.maxArtist == 2 ? 'selected' : ''}>2</option><option value="3" ${m.maxArtist == 3 ? 'selected' : ''}>3</option><option value="999" ${m.maxArtist == 999 ? 'selected' : ''}>No limit</option></select></div>
     <small style="color:var(--dim)">Songs with no genre or year tag are left out when you filter by it. The preview says how many.</small>`;
@@ -202,8 +221,13 @@ function recipe(forPreview) {
   const r = { ...(m.extra || {}), schema: 2, id: forPreview ? 'preview' : (m.id || slug(m.name)), name: forPreview ? (m.name.trim() || 'Preview') : m.name.trim(), blurb: m.blurb.trim(), rank: m.rank, cards: cards() };
   r.source = m.srcType === 'playlists' ? { type: 'playlists', playlists: m.playlists } : m.srcType === 'rating' ? { type: 'rating', min_rating: m.minRating } : { type: m.srcType };
   if (m.yearFrom !== '' || m.yearTo !== '') r.years = [+m.yearFrom || 1900, +m.yearTo || 2100];
-  const words = m.genre.split(/[,;]+/).map((w) => w.trim()).filter(Boolean);
-  if (words.length) r.genre = m.genreRaw ? m.genre : words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const esc2 = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), words = m.genre.split(/[,;]+/).map((w) => w.trim()).filter(Boolean);
+  const parts = [];
+  if (m.genrePick.length) parts.push(`^(${m.genrePick.map(esc2).join('|')})$`);
+  if (words.length) parts.push(m.genreRaw ? m.genre : words.map(esc2).join('|'));
+  if (parts.length) r.genre = parts.join('|');
+  const off = (sources.genres || []).filter((g) => g.hidden && m.genrePick.includes(g.name)).map((g) => g.name);   // genres the settings keep off decks: asking for one by name allows it
+  if (off.length) r.allow_genre = `^(${off.map(esc2).join('|')})$`;
   const ex = m.exclude.split(/[,\n]+/).map((w) => w.trim()).filter(Boolean);
   if (ex.length) r.exclude_artist = ex;
   if (m.maxArtist) r.max_per_artist = +m.maxArtist;
@@ -278,6 +302,12 @@ $('prev').addEventListener('click', () => { step = Math.max(0, step - 1); render
 function field(e) {
   const t = e.target, f = t.dataset.f; if (!f) return;
   const v = t.type === 'checkbox' ? t.checked : t.value;
+  if (f === 'genreFind') { const q = v.trim().toLowerCase(); document.querySelectorAll('#gpList .gp').forEach((l) => { l.hidden = !!q && !l.dataset.n.includes(q); }); return; }
+  if (f === 'genrePick') {
+    const i = m.genrePick.indexOf(t.value);
+    if (v && i < 0) m.genrePick.push(t.value); if (!v && i >= 0) m.genrePick.splice(i, 1);
+    m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return;
+  }
   if (f === 'playlist' || f === 'shortList') {
     const list = f === 'playlist' ? m.playlists : m.shortList, i = list.indexOf(t.value);
     if (v && i < 0) list.push(t.value); if (!v && i >= 0) list.splice(i, 1);

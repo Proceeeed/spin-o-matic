@@ -22,12 +22,17 @@ def sources():
     uid, uname = J.navidrome_account(db)
     T = B.T
     rated = collections.Counter(t['Rating'] for t in T.values() if t.get('Rating'))
+    # the library's own genres: each song's FIRST genre (what a deck's genre filter reads), with how many songs have it
+    firsts = collections.Counter((t.get('Genre') or '').strip() for t in T.values() if not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')))
+    firsts.pop('', None)
+    genres = [{'name': g, 'songs': n, 'hidden': bool(J.SKIPGENRE.search(g))} for g, n in sorted(firsts.items(), key=lambda x: (-x[1], x[0].lower()))]
     return {'ok': True, 'songs': len(T), 'accounts': [u[1] for u in J.navidrome_users(db)], 'account': uname, 'notes': list(dict.fromkeys(J.NOTES)),
             'playlists': [{'name': n, 'owner': p['owner'], 'songs': len(p['songs'])} for n, p in sorted(J.navidrome_playlists(db).items())],
             'starred': sum(1 for t in T.values() if t.get('Starred')),
             'rated': {str(k): rated.get(k, 0) for k in range(1, 6)},
             'imported_ratings': sum(1 for t in T.values() if t.get('RatingFrom') == 'imported'),
             'played': sum(1 for t in T.values() if t.get('Plays')),
+            'genres': genres,
             'health': B.health()}
 
 
