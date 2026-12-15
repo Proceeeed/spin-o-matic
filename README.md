@@ -19,9 +19,9 @@ git clone <this repository> ~/jukebox
 cd ~/jukebox
 cp .env.example .env                                   # then fill it in
 
-python3 -I jukebox/tools/build_decks.py --lookup       # build the decks (the first time can take an hour or more)
+python3 -I jukebox/tools/build_decks.py --lookup       # build the decks (first time: 51 minutes for 29,000 songs)
 python3 -I jukebox/tools/map_tracks.py                 # match each song to its file
-python3 -I jukebox/tools/measure_loudness.py           # even out the volume (also slow the first time)
+python3 -I jukebox/tools/measure_loudness.py           # even out the volume (first time: about 15 minutes)
 ```
 
 Start it, and have it start with the computer:
