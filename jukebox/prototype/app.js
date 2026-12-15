@@ -19,10 +19,17 @@ const $ = (id) => document.getElementById(id);
 /* The stage: the page is drawn at a fixed size (768 px high; 1024 to 1365 wide, following the screen's shape between 4:3 and 16:9)
    and scaled to fit, with dark bars where the screen is a different shape. A portrait or near-square screen gets a notice instead. */
 const STAGE_H = 768;
-// Side lights: only on a screen wider than 16:9, in the dark bars beside the stage; the picture is never resized for them.
+// Side lights (the 111 window has the button): auto = wherever the screen is wider than 16:9 (always there on wide screens), on = on any screen (the picture shrinks to make room).
+let lampMode = 'auto';
+try { lampMode = localStorage.getItem('jukeboxLights') === 'on' ? 'on' : 'auto'; } catch (e) { /* not remembered */ }
+if (location.search.includes('preview')) lampMode = 'auto';             // the builder's preview frame never shrinks
+const LAMP_EDGE = 8, LAMP_GAP = 8, LAMP_TUBE = 34, LAMP_FROST = 38, LAMP_W = 2 * LAMP_EDGE + LAMP_GAP + LAMP_TUBE + LAMP_FROST;   // the lights are a slim set hugging the stage; the frosted part is narrow
 function fitStage() {
   const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
-  const w = Math.round(STAGE_H * shape), s = Math.min(vw / w, vh / STAGE_H), app = $('app');
+  const forced = lampMode === 'on' || location.search.includes('lamps');   // on: show the side lights even where the screen has no bars (the picture shrinks)
+  const w = Math.round(STAGE_H * shape), fit = Math.min(vw / w, vh / STAGE_H), app = $('app');
+  // forced: where the screen has no side bars of its own, shrink the picture just enough to leave room for slim lights (letterboxing grows top and bottom too); a wide screen is left as it is
+  const s = forced && (vw - w * fit) / 2 < LAMP_W ? Math.min(fit, (vw - 2 * LAMP_W) / w) : fit;
   app.style.setProperty('--stage-w', w + 'px'); app.style.setProperty('--stage-h', STAGE_H + 'px');
   app.style.transform = `translate(${Math.round((vw - w * s) / 2)}px, ${Math.round((vh - STAGE_H * s) / 2)}px) scale(${s})`;
   document.body.classList.toggle('too-narrow', vw < vh * 1.2 || vw < 640);
@@ -37,8 +44,8 @@ const CAP_LIP = 7;                      // the side caps hang this many stage pi
 const lamps = { on: false, H: 0, tg: 0, lit: 0, last: 0, raf: 0, bubbles: [], glows: [] };
 function sideLights(bar, vh, scale) {
   const tk = (document.querySelector('.ticker') || { offsetHeight: 56 }).offsetHeight, capH = Math.round((tk + CAP_LIP) * scale);
-  const on = bar >= 70, H = Math.max(0, vh - capH), tw = 34, edge = 10, gap = 10, fw = bar - 2 * edge - tw - gap;
-  const key = on ? `${bar}x${vh}x${capH}` : '';
+  const on = bar >= 70, H = Math.max(0, vh - capH), tw = LAMP_TUBE, edge = LAMP_EDGE, gap = LAMP_GAP, lw = Math.min(bar, LAMP_W), fw = lw - 2 * edge - tw - gap;
+  const key = on ? `${bar}x${lw}x${vh}x${capH}` : '';
   lamps.on = on;
   for (const id of ['lampL', 'lampR']) $(id).classList.toggle('on', on);
   if (!on) { cancelAnimationFrame(lamps.raf); lamps.raf = 0; return; }
@@ -46,8 +53,8 @@ function sideLights(bar, vh, scale) {
     lamps.key = key; lamps.H = H; lamps.bubbles = []; lamps.glows = [];
     for (const id of ['lampL', 'lampR']) {
       const lamp = $(id), left = id === 'lampL', hasFrost = fw >= 28;
-      lamp.style.width = bar + 'px'; lamp.style[left ? 'left' : 'right'] = '0'; lamp.style[left ? 'right' : 'left'] = 'auto';
-      const tubeX = hasFrost ? (left ? edge + fw + gap : edge) : Math.round((bar - tw) / 2), frostX = left ? edge : edge + tw + gap;
+      lamp.style.width = lw + 'px'; lamp.style[left ? 'left' : 'right'] = (bar - lw) + 'px'; lamp.style[left ? 'right' : 'left'] = 'auto';
+      const tubeX = hasFrost ? (left ? edge + fw + gap : edge) : Math.round((lw - tw) / 2), frostX = left ? edge : edge + tw + gap;
       lamp.style.setProperty('--tx', tubeX + 'px'); lamp.style.setProperty('--tw', tw + 'px'); lamp.style.setProperty('--fx', frostX + 'px'); lamp.style.setProperty('--fw', fw + 'px');
       lamp.classList.toggle('no-frost', !hasFrost); lamp.style.setProperty('--cap', capH + 'px'); lamp.style.setProperty('--u', scale + 'px');
       lamp.innerHTML = '<div class="cap"></div><div class="frost"><i class="glow"></i></div><div class="tube"></div>';
@@ -540,6 +547,14 @@ function openAdmin() {
   $('admin').hidden = false; $('adminList').scrollTop = 0;
 }
 const closeAdmin = () => { $('admin').hidden = true; };
+const LAMP_LABEL = { auto: 'SIDE LIGHTS: ON WIDE SCREENS (TAP TO SHOW ON ANY SCREEN)', on: 'SIDE LIGHTS: ON ANY SCREEN (TAP TO GO BACK)' };
+const showLampMode = () => { $('lampsBtn').textContent = LAMP_LABEL[lampMode]; };
+$('lampsBtn').addEventListener('click', () => {
+  lampMode = lampMode === 'on' ? 'auto' : 'on';
+  try { localStorage.setItem('jukeboxLights', lampMode); } catch (e) { /* not remembered */ }
+  showLampMode(); fitStage();
+});
+showLampMode();
 $('adminList').addEventListener('click', (e) => {
   const row = e.target.closest('.deck-row'); if (!row) return;
   wanted = deckIndex.find((d) => d.id === row.dataset.id);
