@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""Jukebox playback service (runs on the computer that plays the music).
+
+One process, standard library only:
+  * keeps the shared queue, random mode, pause and skip rules (the same rules the iPad prototype stubs used),
+  * plays files with mpv (driven over its JSON IPC socket) straight from the music folder,
+  * serves the iPad page (jukebox/prototype) and a small JSON API under /api.
+
+Deck songs are resolved with data/tracks/<deck>.json, written by tools/map_tracks.py (Navidrome track id + file path).
+
+API (all JSON; no login by design, the iPad is the only screen):
+  GET  /api/state            -> deck, queue, now playing, paused, party (random on)
+  POST /api/select {code}    -> add a song by code, e.g. "B7"       -> {ok, msg, state}
+  POST /api/skip             -> host skip (hidden 9-9-9)
+  POST /api/pause            -> play/pause toggle (starts random play when idle)
+  POST /api/86 {code, deck, title} -> host: take a song off the deck and load a fresh one (hidden 8-6, then tap a title)
+  POST /api/deck {id}        -> load a deck for everyone (hidden 1-1-1); queue and song playing carry on
+
+Settings (environment or the repo's .env): MUSIC_PATH, JUKEBOX_PORT (8877), JUKEBOX_AUDIO_DEVICE ("auto", or an mpv
+device such as pipewire/bluez_output.00_17_53_59_DB_CC.1; list them with `mpv --audio-device=help`),
+JUKEBOX_VOLUME (0-100, default 100), JUKEBOX_TARGET_LUFS (loudness every song is levelled toward, default -16; needs
+data/loudness.json from tools/measure_loudness.py; a song with no measurement plays unchanged), JUKEBOX_LEAD_IN_MS (silence before a song that starts after an idle spell, default
+2000; wakes Bluetooth speakers so the first notes are not clipped. 0 turns it off).
+"""
+import hashlib, json, math, os, random, socket, subprocess, sys, threading, time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+JUKE = os.path.abspath(os.path.join(HERE, '..'))
+REPO = os.path.abspath(os.path.join(JUKE, '..'))
+WEB = os.path.join(JUKE, 'prototype')
+DECKS = os.path.join(JUKE, 'data', 'decks')            # built from one library, so kept with its data; served as /decks/
+TRACKS = os.path.join(JUKE, 'data', 'tracks')
+LOUDNESS = os.path.join(JUKE, 'data', 'loudness.json')
+
+# Rules (kept identical to the prototype's stub in prototype/app.js)
+PER_COL, MAX_WAIT, COOLDOWN, REPEAT_GAP, RECENT_KEEP, PAUSE_STOP = 5, 100, 1.5, 15, 40, 5 * 60   # MAX_WAIT is only a safety cap: the queue is effectively unlimited
+IDLE_GAP = 20          # seconds of quiet after which the next song gets the lead-in
+
+
+def load_env():
+    env = {}
+    try:
+        for line in open(os.path.join(REPO, '.env'), encoding='utf-8'):
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                if k.startswith('JUKEBOX_') or k == 'MUSIC_PATH':          # never read the secrets
+                    env[k] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    env.update({k: v for k, v in os.environ.items() if k.startswith('JUKEBOX_') or k == 'MUSIC_PATH'})
+    return env
+
+
+CFG = load_env()
+MUSIC = CFG.get('MUSIC_PATH', '')
+PORT = int(CFG.get('JUKEBOX_PORT', 8877))
+DEVICE = CFG.get('JUKEBOX_AUDIO_DEVICE', 'auto')
+VOLUME = int(CFG.get('JUKEBOX_VOLUME', 100))
+LEAD_IN_MS = int(CFG.get('JUKEBOX_LEAD_IN_MS', 2000))
+TARGET_LUFS = float(CFG.get('JUKEBOX_TARGET_LUFS', -16))
+PEAK_CEIL, MAX_BOOST, MAX_CUT = -1.0, 12.0, -24.0     # dBFS ceiling a boosted song may reach; gain limits in dB
+AO = CFG.get('JUKEBOX_AO', 'pipewire')                  # mpv audio output; "null" for a silent test instance
+STATE_DIR = CFG.get('JUKEBOX_STATE_DIR', os.path.join(JUKE, 'data'))
+STATE_FILE, PLAYLOG = os.path.join(STATE_DIR, 'state.json'), os.path.join(STATE_DIR, 'playlog.jsonl')
+# one socket per port, so a test instance never touches the live player's socket
+SOCK = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'jukebox-mpv.sock' if PORT == 8877 else f'jukebox-mpv-{PORT}.sock')
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+class Mpv:
+    """mpv in idle mode, controlled over its JSON IPC socket. Calls back on_end(reason) when a song stops by itself."""
+
+    def __init__(self, on_end):
+        self.on_end, self.proc, self.sock, self.f = on_end, None, None, None
+        self.elapsed, self.duration, self.lock = 0.0, 0.0, threading.Lock()
+        self.start()
+
+    def start(self):
+        try: os.unlink(SOCK)
+        except OSError: pass
+        cmd = ['mpv', '--idle=yes', '--no-video', '--no-terminal', '--audio-display=no', f'--volume={VOLUME}',
+               f'--ao={AO}', '--gapless-audio=yes', '--prefetch-playlist=yes', f'--input-ipc-server={SOCK}']
+        if DEVICE != 'auto':
+            cmd.append(f'--audio-device={DEVICE}')
+        self.proc = subprocess.Popen(cmd)
+        for _ in range(100):
+            if os.path.exists(SOCK): break
+            time.sleep(0.1)
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(SOCK)
+        self.f = self.sock.makefile('rw', encoding='utf-8')
+        self.cmd('observe_property', 1, 'time-pos'); self.cmd('observe_property', 2, 'duration')
+        threading.Thread(target=self.read, daemon=True).start()
+        log('mpv started, device =', DEVICE, 'lead-in', LEAD_IN_MS, 'ms')
+
+    def cmd(self, *args):
+        with self.lock:
+            self.f.write(json.dumps({'command': list(args)}) + '\n'); self.f.flush()
+
+    def read(self):
+        for line in self.f:
+            try: m = json.loads(line)
+            except ValueError: continue
+            ev = m.get('event')
+            if ev == 'property-change':
+                if m.get('name') == 'time-pos' and m.get('data') is not None: self.elapsed = m['data']
+                if m.get('name') == 'duration' and m.get('data') is not None: self.duration = m['data']
+            elif ev == 'end-file':
+                self.on_end(m.get('reason'), m.get('file_error'))
+            elif m.get('error') not in (None, 'success'):
+                log('mpv error:', m)
+        log('mpv socket closed; restarting mpv')
+        time.sleep(1)
+        try: self.proc.kill()
+        except Exception: pass
+        self.start()
+        self.on_end('restart', None)
+
+    @staticmethod
+    def _opts(lead_in_ms, gain_db):
+        chain = ([f'adelay={lead_in_ms}:all=1'] if lead_in_ms else []) + ([f'volume={gain_db:.2f}dB'] if abs(gain_db) >= 0.1 else [])
+        return {'af': 'lavfi=[' + ','.join(chain) + ']'} if chain else {}
+
+    def play(self, path, lead_in_ms=0, gain_db=0.0):
+        self.elapsed = 0.0
+        self.cmd('loadfile', path, 'replace', -1, self._opts(lead_in_ms, gain_db))
+        self.cmd('set_property', 'pause', False)
+
+    def queue_next(self, path, gain_db=0.0):
+        """Keep exactly one song waiting behind the current one, so mpv moves on to it with no gap."""
+        self.cmd('playlist-clear')                       # clears everything except the song now playing
+        self.cmd('loadfile', path, 'append', -1, self._opts(0, gain_db))
+
+    def clear_next(self): self.cmd('playlist-clear')
+
+    def pause(self, on): self.cmd('set_property', 'pause', bool(on))
+    def stop(self): self.cmd('stop')
+
+
+class Jukebox:
+    def __init__(self):
+        self.lock = threading.RLock()
+        try: self.index = json.load(open(os.path.join(DECKS, 'index.json')))
+        except FileNotFoundError: sys.exit('no decks yet: run tools/build_decks.py --lookup, then tools/map_tracks.py')
+        self.deck_id = self.index['default']
+        self.queue, self.now, self.paused, self.party = [], None, False, False
+        self.preload = None                               # the song waiting in mpv behind the current one
+        self.eighty = threading.Lock()                    # one 86 at a time
+        self.recent, self.last_pick, self.last_end, self.pause_timer = [], 0.0, 0.0, None
+        self._load_deck(self.deck_id)
+        self._restore()
+        self.mpv = Mpv(self.on_end)
+
+    # ---- saved state and play log ------------------------------------------------------------------------------------
+    def _persist(self):
+        """Remember the deck, the queue and what played lately, so a restart does not lose them."""
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            tmp = STATE_FILE + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump({'deck': self.deck_id, 'queue': self.queue, 'recent': self.recent}, f)
+            os.replace(tmp, STATE_FILE)
+        except OSError as e: log('could not save state:', e)
+
+    def _restore(self):
+        """After a restart: same deck, same queue, same replay memory. Nothing starts until someone presses play."""
+        try: st = json.load(open(STATE_FILE, encoding='utf-8'))
+        except (OSError, ValueError): return
+        if any(d['id'] == st.get('deck') for d in self.index['decks']): self._load_deck(st['deck'])
+        self.queue = [q for q in st.get('queue', []) if isinstance(q, dict) and q.get('path')][:MAX_WAIT]
+        self.recent = [tuple(r) for r in st.get('recent', [])][-RECENT_KEEP:]
+        log('restored: deck', self.deck_id, '| queue', len(self.queue), '| recent', len(self.recent))
+
+    def _log(self, event, song):
+        """One line per pick / play / skip in data/playlog.jsonl. The Rebuild feature reads it to find least-played cards."""
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            rec = {'ts': int(time.time()), 'event': event, 'deck': song.get('deck'), 'code': song.get('code'), 'id': song.get('id'),
+                   'artist': song.get('artist'), 'title': song.get('title')}
+            if song.get('random'): rec['random'] = True
+            with open(PLAYLOG, 'a', encoding='utf-8') as f: f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+        except OSError as e: log('could not write play log:', e)
+
+    # ---- gapless: one song kept waiting in mpv ------------------------------------------------------------------------
+    def refresh_preload(self, force=False):
+        """Make sure mpv holds the song that should follow the current one: the head of the queue, else a random song while
+        the jukebox is on, else nothing. A guest's pick replaces a waiting random song."""
+        with self.lock:
+            if not self.now: self.preload = None; return
+            right = (self.preload is self.queue[0]) if self.queue else ((bool(self.preload) and bool(self.preload.get('random'))) if self.party else self.preload is None)
+            if right and not force: return
+            nxt = None
+            for _ in range(5):
+                nxt = self.queue[0] if self.queue else (self.random_song() if self.party else None)
+                if nxt is None or os.path.exists(nxt['path']): break
+                log('file missing, dropped:', nxt['path'])
+                if self.queue and self.queue[0] is nxt: self.queue.pop(0)
+                nxt = None
+            self.preload = nxt
+            if nxt: self.mpv.queue_next(nxt['path'], self.gain_for(nxt.get('rel', '')))
+            else: self.mpv.clear_next()
+
+    def advance(self):
+        """mpv has already started the waiting song by itself (no gap): catch our bookkeeping up."""
+        nxt, self.preload = self.preload, None
+        if self.queue and self.queue[0] is nxt: self.queue.pop(0)
+        self.now, self.mpv.elapsed, self.last_end = nxt, 0.0, time.monotonic()
+        self.recent.append((nxt['deck'], nxt['code'])); self.recent = self.recent[-RECENT_KEEP:]
+        log('playing', nxt['code'], 'RANDOM' if nxt.get('random') else '', nxt['artist'], '-', nxt['title'], '(gapless)')
+        self._log('play', nxt)
+        self.refresh_preload(); self._persist()
+        threading.Timer(6.0, self._verify, args=(nxt,)).start()
+
+    def _verify(self, song):
+        """If the waiting song did not really start (a failed load), play it the ordinary way."""
+        with self.lock:
+            if self.now is song and not self.paused and self.mpv.elapsed < 0.5:
+                log('gapless hand-over did not start; playing', song['code'], 'directly')
+                self.mpv.play(song['path'], 0, self.gain_for(song.get('rel', '')))
+                self.refresh_preload(force=True)
+
+    # ---- loudness leveling -------------------------------------------------------------------------------------------
+    def gain_for(self, rel):
+        """dB to add so this song sits near TARGET_LUFS. Cuts are always safe; a boost stops short of PEAK_CEIL."""
+        try:
+            m = os.path.getmtime(LOUDNESS)
+            if m != getattr(self, '_loud_mtime', None):
+                self._loud, self._loud_mtime = json.load(open(LOUDNESS)), m
+                log('loudness table loaded:', len(self._loud), 'songs')
+        except (OSError, ValueError):
+            return 0.0
+        e = self._loud.get(rel)
+        if not e or e['lufs'] < -70: return 0.0
+        g = TARGET_LUFS - e['lufs']
+        if g > 0: g = min(g, MAX_BOOST, PEAK_CEIL - e['peak'])
+        return max(MAX_CUT, min(g, MAX_BOOST))
+
+    # ---- decks -------------------------------------------------------------------------------------------------------
+    def _mtimes(self, deck_id):
+        return tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in (os.path.join(DECKS, deck_id + '.json'), os.path.join(TRACKS, deck_id + '.json')))
+
+    def _read_deck(self, deck_id):
+        """(deck, tracks, stamp, ok, mtimes). The song map carries the fingerprint of the deck file it was made for; a map for a
+        different version is refused (tracks = {}, ok = False), so a rebuilt deck never plays songs from an old map."""
+        raw = open(os.path.join(DECKS, deck_id + '.json'), 'rb').read()
+        d, stamp, ok = json.loads(raw.decode('utf-8')), hashlib.sha1(raw).hexdigest(), True
+        try: m = json.load(open(os.path.join(TRACKS, deck_id + '.json'), encoding='utf-8'))
+        except OSError: m, ok = {'tracks': {}}, False; log('no track map for', deck_id, '- run tools/refresh_deck.py')
+        if m.get('stamp') and m['stamp'] != stamp:
+            m, ok = {'tracks': {}}, False; log('the track map for', deck_id, 'is for a different version of the deck; not using it')
+        return d, m.get('tracks', {}), stamp, ok, self._mtimes(deck_id)
+
+    def _load_deck(self, deck_id):
+        d, tracks, stamp, _, mt = self._read_deck(deck_id)
+        self.deck_id, self.deck, self.tracks, self.stamp, self._mt = deck_id, d, tracks, stamp, mt
+        self.recent = []
+
+    def maybe_reload(self):
+        """A rebuild (tools/refresh_deck.py) replaced the deck files: start using them. The queue and replay memory stay."""
+        mt = self._mtimes(self.deck_id)
+        if mt == self._mt: return
+        try: d, tracks, stamp, ok, mt = self._read_deck(self.deck_id)
+        except (OSError, ValueError): return                  # caught mid-write: look again next time
+        self._mt = mt
+        if not ok: return                                     # deck and map do not match (yet): keep using what we have
+        self.deck, self.tracks, self.stamp = d, tracks, stamp
+        log('deck files changed on disk: reloaded', self.deck_id)
+        self.refresh_preload(force=True)
+
+    def lookup(self, code, deck=None):
+        d = self.deck
+        L = code.rstrip('0123456789')
+        rest = code[len(L):]
+        if not rest.isdigit() or L not in d['letters']: return None
+        n = int(rest)
+        if not 1 <= n <= PER_COL * 2: return None
+        rec = d['records'][d['letters'].index(L) * PER_COL + math.ceil(n / 2) - 1]
+        a = n % 2 == 1
+        t = self.tracks.get(code)
+        if not t or rec.get('placeholder'): return None
+        return {'code': code, 'deck': self.deck_id, 'title': rec['titleA'] if a else rec['titleB'],
+                'artist': rec['artistA'] if a else (rec['artistB'] or rec['artistA']),
+                'path': os.path.join(MUSIC, t['path']), 'rel': t['path'], 'duration': t.get('duration'), 'id': t.get('id')}
+
+    def all_codes(self):
+        return [c for c in self.tracks if self.lookup(c)]
+
+    def is_live(self, code):
+        return any(q and q['code'] == code and q['deck'] == self.deck_id for q in [*self.queue, self.now])
+
+    # ---- actions -----------------------------------------------------------------------------------------------------
+    def select(self, code):
+        with self.lock:
+            self.maybe_reload()
+            song = self.lookup(code)
+            if not song: return False, 'No such selection'
+            if self.is_live(code): return False, 'Already in the queue'
+            if (self.deck_id, code) in self.recent[-REPEAT_GAP:]: return False, 'Played a moment ago. Try again later.'
+            if len(self.queue) >= MAX_WAIT: return False, 'Queue is full. Try again in a minute.'
+            if time.monotonic() < self.last_pick + COOLDOWN: return False, 'One moment...'
+            self.last_pick = time.monotonic()
+            self.queue.append(song)
+            self.party = True
+            log('queued', code, song['artist'], '-', song['title'])
+            self._log('pick', song)
+            if not self.now: self.play_next()
+            else: self.refresh_preload(); self._persist()
+            return True, f"{code} added: {song['title']}"
+
+    def random_song(self):
+        codes = self.all_codes()
+        last = self.now['artist'] if self.now else None
+        pool = [c for c in codes if (self.deck_id, c) not in self.recent and not self.is_live(c)]
+        fresh = [c for c in pool if self.lookup(c)['artist'] != last]
+        pool = fresh or pool or codes
+        if not pool: return None
+        s = self.lookup(random.choice(pool)); s['random'] = True
+        return s
+
+    def play_next(self):
+        with self.lock:
+            self.maybe_reload()
+            self.cancel_pause_timer()
+            if self.now and not self.paused:
+                self.last_end = time.monotonic()      # a skip is not an idle spell: the speakers are awake, no lead-in
+            self.paused = False
+            while True:
+                nxt = self.queue.pop(0) if self.queue else (self.random_song() if self.party else None)
+                self.now = nxt
+                if not nxt: self.preload = None; self.mpv.stop(); self._persist(); return
+                if not os.path.exists(nxt['path']):
+                    log('file missing, skipping:', nxt['path']); continue
+                break
+            self.recent.append((nxt['deck'], nxt['code'])); self.recent = self.recent[-RECENT_KEEP:]
+            idle = time.monotonic() - self.last_end > IDLE_GAP
+            self.lead = LEAD_IN_MS if idle and LEAD_IN_MS else 0
+            gain = self.gain_for(nxt.get('rel', ''))
+            log('playing', nxt['code'], 'RANDOM' if nxt.get('random') else '', nxt['artist'], '-', nxt['title'],
+                f'(lead-in {self.lead} ms)' if self.lead else '', f'(gain {gain:+.1f} dB)' if abs(gain) >= 0.1 else '')
+            self.mpv.play(nxt['path'], self.lead, gain)
+            self._log('play', nxt)
+            self.refresh_preload(force=True); self._persist()
+
+    def on_end(self, reason, err):
+        """mpv says a file stopped. Only a natural end (or a broken file) moves to the next song; our own replace/stop do not."""
+        if reason in ('eof', 'error'):
+            if reason == 'error': log('mpv could not play it:', err)
+            with self.lock:
+                self.last_end = time.monotonic()
+                if reason == 'eof' and self.now and self.preload is not None: self.advance()    # mpv moved on by itself
+                else: self.play_next()
+        elif reason == 'restart':
+            with self.lock:
+                if self.now and not self.paused: self.play_next()
+
+    def skip(self):
+        with self.lock:
+            if not self.now: return False, 'Nothing is playing'
+            log('host skip')
+            self._log('skip', self.now)
+            self.play_next()
+            return True, 'Skipped'
+
+    def eighty_six(self, code, deck_id, title):
+        """Replace one song on the deck (tools/eighty_six.py). Takes several seconds, so the player lock is not held meanwhile."""
+        if deck_id != self.deck_id or not (code.isalnum() and title): return False, 'That strip has changed. Try again.'
+        if not self.eighty.acquire(blocking=False): return False, 'Still working on the last one'
+        try:
+            r = subprocess.run([sys.executable, '-I', os.path.join(JUKE, 'tools', 'eighty_six.py'), deck_id, code, f'--title={title}'],
+                               capture_output=True, text=True, timeout=180)
+            res = json.loads(r.stdout.strip().splitlines()[-1])
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as e:
+            log('86 failed:', e, locals().get('r') and r.stderr[-800:])
+            return False, 'That did not work. The song is still on.'
+        finally:
+            self.eighty.release()
+        if not res['ok']: return False, res['msg']
+        with self.lock:
+            self.maybe_reload()
+            changed = set(res['changed'])
+            # The 86'd song leaves the queue. Anything else waiting or playing from a changed slot keeps playing, but lets go of
+            # its code, which now belongs to another song.
+            self.queue = [q for q in self.queue if not (q['deck'] == deck_id and q['code'] == code)]
+            for q in [*self.queue, self.now]:
+                if q and q['deck'] == deck_id and q['code'] in changed: q['deck'] = None
+            self.recent = [x for x in self.recent if not (x[0] == deck_id and x[1] in changed)]
+            self.refresh_preload(force=True); self._persist()
+            log('86', deck_id, code, res['msg'])
+        return True, res['msg']
+
+    def toggle_pause(self):
+        with self.lock:
+            if not self.now:
+                self.party = True; self.play_next(); return True, ''
+            self.paused = not self.paused
+            self.mpv.pause(self.paused)
+            self.cancel_pause_timer()
+            if self.paused:
+                self.pause_timer = threading.Timer(PAUSE_STOP, self.stop_random_after_pause); self.pause_timer.start()
+            return True, ''
+
+    def cancel_pause_timer(self):
+        if self.pause_timer: self.pause_timer.cancel(); self.pause_timer = None
+
+    def stop_random_after_pause(self):
+        """Paused over 5 minutes = the party wandered off. A paused random song is dropped; a guest's song stays paused."""
+        with self.lock:
+            self.party = False
+            if self.now and self.now.get('random'):
+                self.now, self.paused = None, False; self.mpv.stop()
+            self.refresh_preload()
+            log('random play stopped after a long pause')
+
+    def set_deck(self, deck_id):
+        with self.lock:
+            try:                                              # read again: a deck may have been added since the start
+                with open(os.path.join(DECKS, 'index.json')) as f: self.index = json.load(f)
+            except (OSError, ValueError): pass
+            if not any(d['id'] == deck_id for d in self.index['decks']): return False, 'No such deck'
+            self._load_deck(deck_id)
+            self.refresh_preload(force=True); self._persist()
+            log('deck ->', deck_id)
+            return True, f"Loaded: {self.deck['name']}"
+
+    def state(self):
+        with self.lock:
+            self.maybe_reload()
+            pub = lambda s: {k: s[k] for k in ('code', 'deck', 'title', 'artist') if k in s} | ({'random': True} if s.get('random') else {})
+            return {'deck': self.deck_id, 'stamp': self.stamp[:8], 'deckName': self.deck['name'], 'queue': [pub(q) for q in self.queue],
+                    'now': pub(self.now) if self.now else None, 'paused': self.paused, 'party': self.party,
+                    'elapsed': round(self.mpv.elapsed, 1), 'duration': round(self.mpv.duration, 1), 'maxWait': MAX_WAIT}
+
+
+JB = None
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw): super().__init__(*a, directory=WEB, **kw)
+    def log_message(self, fmt, *args):
+        if '/api/state' not in str(args[0] if args else ''): log(self.address_string(), fmt % args)
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-cache'); super().end_headers()
+    def list_directory(self, path): self.send_error(404)
+    def translate_path(self, path):
+        clean = path.split('?')[0].split('#')[0]
+        if clean.startswith('/decks/'): return os.path.join(DECKS, os.path.basename(clean))
+        return super().translate_path(path)
+
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.split('?')[0] == '/api/state': return self.send_json(JB.state())
+        if self.path.startswith('/api/'): return self.send_error(404)
+        super().do_GET()
+
+    def do_POST(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        try: body = json.loads(self.rfile.read(n) or b'{}')
+        except ValueError: return self.send_json({'ok': False, 'msg': 'Bad request'}, 400)
+        p = self.path.split('?')[0]
+        if p == '/api/select': ok, msg = JB.select(str(body.get('code', '')).upper())
+        elif p == '/api/skip': ok, msg = JB.skip()
+        elif p == '/api/pause': ok, msg = JB.toggle_pause()
+        elif p == '/api/86': ok, msg = JB.eighty_six(str(body.get('code', '')).upper(), str(body.get('deck', '')), str(body.get('title', '')))
+        elif p == '/api/deck': ok, msg = JB.set_deck(str(body.get('id', '')))
+        else: return self.send_error(404)
+        self.send_json({'ok': ok, 'msg': msg, 'state': JB.state()})
+
+
+def main():
+    global JB
+    if not MUSIC or not os.path.isdir(MUSIC): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (set it in .env)')
+    JB = Jukebox()
+    srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
+    srv.daemon_threads = True
+    log(f'jukebox on http://0.0.0.0:{PORT}  music={MUSIC}')
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+
+
+if __name__ == '__main__':
+    main()

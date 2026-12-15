@@ -1,0 +1,18 @@
+{
+ "id": "holiday-cheer",
+ "order": 2,
+ "name": "Holiday and Cheer",
+ "blurb": "Every Christmas song in the library, with upbeat pop and soul between them.",
+ "genre": "christmas|holiday",
+ "text": "christmas|xmas|jingle bell|sleigh ride|silent night|little drummer|winter wonderland|rudolph|auld lang|merry little|merry gents|home for christmas|holiday soul|santa claus|x-mas",
+ "include_all": true,
+ "allow_genre": "christmas|holiday",
+ "exclude_genre": "education",
+ "min_listens": 0,
+ "max_per_artist": 3,
+ "split_cards": true,
+ "filler": {
+  "genre": "pop|soul|r&b|funk|motown|disco|new wave|rock ?& ?roll",
+  "min_listens": 100000
+ }
+}

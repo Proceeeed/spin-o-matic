@@ -1,0 +1,8 @@
+{
+ "id": "something-for-everyone",
+ "order": 1,
+ "name": "Something for Everyone",
+ "blurb": "The all-purpose mix: the best-known songs from across the library and the decades.",
+ "any_genre": true,
+ "decade_cap": 0.2
+}

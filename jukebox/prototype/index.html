@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#120d09">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="design/icon.png">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jukebox">
+<title>Jukebox</title>
+<link rel="stylesheet" href="design/styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="ticker">
+    <div class="now">
+      <span class="now-label">NOW PLAYING</span>
+      <div class="marquee"><span id="tickerText">Nothing playing. Make a selection.</span></div>
+    </div>
+    <button class="fs-btn" id="fsBtn" hidden aria-label="Full screen">&#x26F6;</button>
+    <div class="qcount">UP NEXT <b id="qn">0</b></div>
+    <button class="pp idle" id="pp" aria-label="Start random play">
+      <svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+      <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>
+    </button>
+  </header>
+  <main class="stage">
+    <div class="book-wrap">
+      <div class="book" id="book"></div>
+      <div class="dock">
+        <button class="nav prev dock-btn" aria-label="Previous page">&#9664;</button>
+        <div class="dots" id="dots" aria-hidden="true"></div>
+        <button class="kp-toggle" id="kpToggle" aria-expanded="false">KEYPAD</button>
+        <button class="nav next dock-btn" aria-label="Next page">&#9654;</button>
+      </div>
+    </div>
+  </main>
+
+  <section class="keypad" id="keypad" aria-label="Keypad">
+    <div class="keyblock">
+      <div class="keys letters" id="letters"></div>
+      <div class="keys numbers" id="numbers">
+        <button class="nav prev kp-btn" id="prev" aria-label="Previous page">&#9664;</button>
+        <span class="numkeys" id="numkeys"></span>
+        <button class="nav next kp-btn" id="next" aria-label="Next page">&#9654;</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="admin" id="admin" hidden>
+    <div class="admin-card" role="dialog" aria-labelledby="adminTitle">
+      <div class="admin-in">
+        <div class="admin-head"><h2 id="adminTitle">SELECT A DECK</h2><button class="admin-x" id="adminClose" aria-label="Close">&times;</button></div>
+        <ul class="admin-list" id="adminList"></ul>
+        <div class="admin-confirm" id="adminConfirm" hidden>
+          <div><b id="adminAsk"></b><small id="adminNote"></small></div>
+          <button class="admin-btn" id="adminNo">CANCEL</button><button class="admin-btn go" id="adminYes">LOAD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="vignette" aria-hidden="true"></div>
+  <button id="eighty" hidden>86: tap a title to take it off this deck<small>Tap here to cancel</small></button>
+  <div id="toast" role="status"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

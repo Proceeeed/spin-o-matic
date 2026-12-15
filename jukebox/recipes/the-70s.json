@@ -1,0 +1,12 @@
+{
+ "id": "the-70s",
+ "order": 5,
+ "name": "The 70s",
+ "blurb": "Everything first released from 1970 to 1979.",
+ "years": [
+  1970,
+  1979
+ ],
+ "max_per_artist": 2,
+ "any_genre": true
+}

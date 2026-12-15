@@ -1,0 +1,53 @@
+# Jukebox
+
+A wall-box jukebox for the music you already own. Guests pick songs from printed title strips on an iPad or phone, with no
+account and no setup, and the computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
+
+This is an early release, made for people comfortable with a command line.
+
+## What you need
+- A Linux computer connected to speakers, with PipeWire
+- Python 3, `mpv`, `ffmpeg` and `curl`
+- [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music
+- A free [ListenBrainz](https://listenbrainz.org/) account, for its user token (song popularity)
+- Enough music: each deck holds 480 songs from a few hundred artists. Smaller libraries are not handled yet, and the build stops
+  with "only N cards".
+
+## Install
+```
+git clone <this repository> ~/jukebox
+cd ~/jukebox
+cp .env.example .env                                   # then fill it in
+
+python3 -I jukebox/tools/build_decks.py --lookup       # build the decks (the first time can take an hour or more)
+python3 -I jukebox/tools/map_tracks.py                 # match each song to its file
+python3 -I jukebox/tools/measure_loudness.py           # even out the volume (also slow the first time)
+```
+
+Start it, and have it start with the computer:
+```
+mkdir -p ~/.config/systemd/user
+ln -sf ~/jukebox/jukebox/service/jukebox.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now jukebox
+loginctl enable-linger $USER
+```
+Then open `http://<computer's address>:8877` on the iPad or phone. If there is a firewall, allow that port on your home network only.
+There is no login, so do not expose it to the internet.
+
+## Using it
+- Tap a title to add it to the queue.
+- Host codes, typed on the number keys: `111` chooses a deck, `999` skips the song, and `86` followed by a tap on a title removes
+  that song from the deck and loads another.
+
+## Decks
+Four decks are included: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in
+`jukebox/recipes/`. Put your own in `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and
+`jukebox/tools/config.py` for other personal settings. To rebuild one deck: `python3 -I jukebox/tools/refresh_deck.py <deck-id> --lookup`.
+
+Your music files are never changed. The jukebox sends artist and song identifiers or names to ListenBrainz and MusicBrainz to look
+up popularity and release years.
+
+## License
+- **Code:** Copyright (C) 2026 Proceeeed. [GNU GPL version 3](LICENSE) or, at your option, any later version. It comes with no warranty.
+- **Design** (title strips, icons, colors and layout styling, in `jukebox/prototype/design/`):
+  [CC BY-NC-ND 4.0](jukebox/prototype/design/README.md).

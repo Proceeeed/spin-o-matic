@@ -1,0 +1,6 @@
+.env
+__pycache__/
+# built from your own library
+jukebox/data/
+# your own settings and decks
+jukebox/personal/

@@ -1,0 +1,57 @@
+"""Where the jukebox finds things, and what belongs to its owner.
+
+Shared defaults live in the code and in recipes/. Anything particular to one owner lives in personal/ (all of it optional):
+
+  personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
+  personal/genres.json      {"families": {name: regex}}    replaces the pattern of a genre family, for your own genre names
+  personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
+  personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it
+
+Paths and keys come from the environment or the repo's .env. JUKEBOX_PERSONAL_DIR points somewhere else for personal/
+(a folder that does not exist gives the plain shared defaults).
+"""
+import glob, json, os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+JUKE = os.path.abspath(os.path.join(HERE, '..'))
+REPO = os.path.abspath(os.path.join(JUKE, '..'))
+
+
+def env(key, default=''):
+    if os.environ.get(key): return os.environ[key]
+    try:
+        with open(os.path.join(REPO, '.env'), encoding='utf-8') as f:
+            for line in f:
+                if line.startswith(key + '='): return line.split('=', 1)[1].strip().strip('"\'') or default
+    except FileNotFoundError:
+        pass
+    return default
+
+
+def personal_dir(juke=JUKE):
+    return os.environ.get('JUKEBOX_PERSONAL_DIR') or os.path.join(juke, 'personal')
+
+
+def personal(name, default):
+    try:
+        with open(os.path.join(personal_dir(), name), encoding='utf-8') as f: return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def library_prefix():
+    return personal('settings.json', {}).get('library_prefix', '')
+
+
+def navidrome_db():
+    path = os.path.expanduser(env('NAVIDROME_DB') or os.path.join('navidrome', 'data', 'navidrome.db'))
+    return path if os.path.isabs(path) else os.path.join(REPO, path)
+
+
+def recipes(juke=JUKE):
+    """{deck id: recipe file}: the shared recipes, with the owner's added or laid over them."""
+    out = {}
+    for folder in (os.path.join(juke, 'recipes'), os.path.join(personal_dir(juke), 'recipes')):
+        for f in sorted(glob.glob(os.path.join(folder, '*.json'))):
+            out[os.path.basename(f)[:-5]] = f
+    return out
