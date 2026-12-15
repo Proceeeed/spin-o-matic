@@ -182,7 +182,7 @@ def navidrome_tracks(db):
         collection = comp or COLLECTION.search(album or '') or any(x['value'] in ('compilation', 'live') for x in tags.get('releasetype', []))
         years = [y for y in (first, year) if y]
         T[id_] = {'Name': title, 'Artist': artist, 'Album Artist': aa, 'Album': album, 'Compilation': bool(comp),
-                  'Genre': genres[0] if genres else '', 'Year': min(years) if years else None, 'Bit Rate': rate,
+                  'Genre': genres[0] if genres else '', 'Genres': genres, 'Year': min(years) if years else None, 'Bit Rate': rate,
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
                   'Kind': KINDS.get(codec, f'{suffix.upper()} audio file'),
                   'Recording': recording or None, 'ArtistMbid': artist_mbid or None, 'Track': track or None,

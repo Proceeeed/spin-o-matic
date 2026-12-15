@@ -113,6 +113,7 @@ def is_xmas(t, recipe):
 def pool(r, exclude_artists=frozenset(), only=None, why=None):
     """The songs a recipe may draw from. `why`, if given, is a Counter that gets the reason each song left out was left out."""
     gx, tx, ex = rx(r.get('genre')), rx(r.get('text')), rx(r.get('exclude_genre'))
+    gax = rx(r.get('genre_any'))                                        # matched against every genre of a song, not only its first
     allow, bad_artists = rx(r.get('allow_genre')), {a.lower() for a in r.get('exclude_artist', [])}
     lo = (r.get('years') or [0])[0]
     also = {song_key(a, t) for a, t in r.get('also', [])}              # songs named outright, whatever their words or genre
@@ -130,9 +131,9 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if ex and ex.search(g): no('genre the recipe excludes'); continue
         if BANNED and song_key(t['Artist'], t['Name']) in BANNED: no("taken off with 86"); continue
         if spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue
-        if gx or tx:
-            if not ((gx and gx.search(g)) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
-                no('no genre tag' if not g and gx and not tx else "outside the recipe's genre or words"); continue
+        if gx or tx or gax:
+            if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
+                no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
         elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'genre in no family'); continue
         if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
         if r.get('min_listens', MIN_LISTENS) > 0 and not listens(t) > 0:

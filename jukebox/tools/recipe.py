@@ -41,7 +41,7 @@ PAGE_CARDS, MIN_CARDS, DEFAULT_CARDS = 10, 20, 240     # a page is 10 cards (2 l
 
 V1_KEYS = {'id', 'name', 'blurb', 'order', 'quotas', 'any_genre', 'decade_cap', 'include_all', 'also', 'genre', 'text', 'allow_genre',
            'exclude_genre', 'exclude_artist', 'years', 'max_per_artist', 'min_listens', 'split_cards', 'main_max', 'filler'}
-V2_KEYS = {'schema', 'source', 'rank', 'short', 'short_playlists', 'cards', 'seed'}
+V2_KEYS = {'schema', 'source', 'rank', 'short', 'short_playlists', 'cards', 'seed', 'genre_any'}   # genre_any: a regex tried on each of a song's genres, not just the first
 
 
 def _names(v):
