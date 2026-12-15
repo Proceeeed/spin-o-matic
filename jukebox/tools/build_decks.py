@@ -315,8 +315,7 @@ def build(r):
     BANNED = banned_for(r['id'])
     EXTRA.clear()
     print(f"\n== {r['name']}", flush=True)
-    narrowed = r.get('schema') == 2 and (r.get('genre') or r.get('genre_any') or r.get('text'))     # a version 2 deck narrowed by genre: a short pool must follow its `short` choice, not be quietly filled
-    if r['source']['type'] != 'library' or r['rank'] != 'popularity' or narrowed: return build_sources(r)
+    if r.get('schema') == 2: return build_sources(r)                 # a version 2 recipe: every source, ranking and short-source choice is honoured
     TOTAL = r['cards']                                                  # version 1 recipes: 240
     # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
     if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
@@ -411,9 +410,9 @@ def playlist_ids(names, r):
     if missing: sys.exit(f"{r['name']}: no playlist called {', '.join(repr(m) for m in missing)}. Navidrome has: {', '.join(sorted(lists)) or 'none'}.")
     return set(ids)
 
-def v2_cards(songs, sc):
-    """Cards from songs. An artist's songs pair up, best first; the odd ones left over share a strip with another artist's.
-    Returns (cards, a song left over or None)."""
+def v2_cards(songs, sc, split=True):
+    """Cards from songs. An artist's songs pair up, best first; with `split`, the odd ones left over share a strip with another artist's
+    (a split card, marked 'split'). Returns (cards, a song left over or None)."""
     byart = collections.defaultdict(list)
     for tid, t in songs: byart[J.artist_key(t)].append((tid, t))
     pairs, singles = [], []
@@ -425,14 +424,15 @@ def v2_cards(songs, sc):
         pairs += zip(uniq[0::2], uniq[1::2])
         if len(uniq) % 2: singles.append(uniq[-1])
     singles.sort(key=lambda x: (sc(*x), rnd('tie', x[0])), reverse=True)
-    pairs += zip(singles[0::2], singles[1::2])
-    spare = singles[-1] if len(singles) % 2 else None
-    return [{'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
-             'A': A, 'B': B, 'tidA': ta, 'tidB': tb} for (ta, A), (tb, B) in pairs], spare
+    mixed = list(zip(singles[0::2], singles[1::2])) if split else []
+    spare = singles[-1] if split and len(singles) % 2 else None
+    mk = lambda ps, sp: [{'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
+                          'A': A, 'B': B, 'tidA': ta, 'tidB': tb, 'split': sp} for (ta, A), (tb, B) in ps]
+    return mk(pairs, False) + mk(mixed, True), spare
 
 def fill_cards(songs, need, sc, per_artist, avoid):
     """The best `need` cards from these songs, an artist on at most `per_artist` of them, new artists (not in `avoid`) first."""
-    cards, _ = v2_cards(songs, sc)
+    cards, _ = v2_cards(songs, sc, split=SPLIT_FILL)
     cards.sort(key=lambda c: -c['score'])
     out, taken, n = [], set(), collections.Counter()
     for stay_clear in (True, False):
@@ -441,6 +441,8 @@ def fill_cards(songs, need, sc, per_artist, avoid):
             if id(c) in taken or any(n[a] >= per_artist for a in c['artists']) or (stay_clear and c['artists'] & avoid): continue
             out.append(c); taken.add(id(c)); n.update(c['artists'])
     return out
+
+SPLIT_FILL = True                                           # may a fill use two-artist cards? (the recipe's split_cards is not false)
 
 class ShortSource(SystemExit):
     """The source gave too few cards and the recipe does not say what to do. The deck-building screen turns this into a question."""
@@ -518,13 +520,23 @@ def build_sources(r):
     if only is not None:
         gone = len(only) - sum(1 for i in only if i in T)
         if gone: why['song no longer in the library'] += gone
-    cards, spare = v2_cards(songs, sc)
-    if r.get('years'):
-        lo, hi = r['years']
-        cards = [c for c in cards if year_of(c) and lo <= year_of(c) <= hi]
-    print(f"  source: {len(songs)} songs usable of {len(only) if only is not None else len(T)}; {len(cards)} cards" + (' (1 song left over)' if spare else ''))
+    mode = r.get('split_cards', 'auto')                              # two-artist (split) cards: auto = only to fill a deck that would otherwise be short
+    global SPLIT_FILL
+    SPLIT_FILL = mode is not False
+    def make(split):
+        cs, sp = v2_cards(songs, sc, split=split)
+        if r.get('years'):
+            lo, hi = r['years']
+            cs = [c for c in cs if year_of(c) and lo <= year_of(c) <= hi]
+        return cs, sp
+    if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs, True)     # popularity ranks the deck: look up the artists the cache does not know
+    cards, spare = make(mode is True)
+    if mode == 'auto' and len(cards) < total:
+        cards, spare = make(True)
+    nsplit = sum(1 for c in cards if c.get('split'))
+    print(f"  source: {len(songs)} songs usable of {len(only) if only is not None else len(T)}; {len(cards)} cards" + (f" ({nsplit} two-artist)" if nsplit else '') + (' (1 song left over)' if spare else ''))
     cap = r.get('max_per_artist') or (None if src['type'] == 'playlists' else 3)      # a playlist keeps every song; elsewhere no artist takes over
-    ranked = sorted(cards, key=lambda c: -c['score'])
+    ranked = sorted(cards, key=lambda c: (c.get('split', False) and mode == 'auto', -c['score']))      # in auto mode two-artist cards come last: only when needed
     main, n = [], collections.Counter()
     for c in ranked:
         if len(main) >= total: break

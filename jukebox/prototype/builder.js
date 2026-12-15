@@ -95,7 +95,7 @@ $('decksView').addEventListener('click', async (e) => {
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false;
 
-const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [], genreAll: false, holiday: false,
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [], genreAll: false, holiday: false, split: 'auto',
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
@@ -108,7 +108,7 @@ async function newDeck(model) {
   }
   renderStep();
 }
-const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist']);
+const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist', 'split_cards']);
 function editDeck(d) {
   let r = d.recipe; const n = freshModel();
   n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
@@ -129,6 +129,7 @@ function editDeck(d) {
     else n.extra[key] = r[key];                                                                  // a pattern this page cannot show stays as it was
   }
   n.genre = words.join(', ');
+  n.split = r.split_cards === false ? 'never' : r.split_cards === true ? 'always' : 'auto';
   n.exclude = (r.exclude_artist || []).join(', '); n.maxArtist = r.max_per_artist || '';
   if (r.short) n.short = r.short; n.shortList = r.short_playlists || [];
   $('decksView').hidden = true; $('wizard').hidden = false; [...$('tabs').children].forEach((b) => b.classList.remove('on'));
@@ -192,7 +193,8 @@ function stepFilters() {
     <div class="row"><label>Or type words</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, christmas (matches any of a song's genres)" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Leave out artists</label><input type="text" data-f="exclude" value="${esc(m.exclude)}" placeholder="names, separated by commas" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Cards per artist</label><select data-f="maxArtist"><option value="">Automatic</option><option value="1" ${m.maxArtist == 1 ? 'selected' : ''}>1</option><option value="2" ${m.maxArtist == 2 ? 'selected' : ''}>2</option><option value="3" ${m.maxArtist == 3 ? 'selected' : ''}>3</option><option value="999" ${m.maxArtist == 999 ? 'selected' : ''}>No limit</option></select></div>
-    <small style="color:var(--dim)">Songs with no genre or year tag are left out when you filter by it. The preview says how many.</small>`;
+    <div class="row"><label>Two-artist cards</label><select data-f="split"><option value="auto" ${m.split === 'auto' ? 'selected' : ''}>Only if the deck needs them to fill</option><option value="never" ${m.split === 'never' ? 'selected' : ''}>Never</option><option value="always" ${m.split === 'always' ? 'selected' : ''}>Allowed freely</option></select></div>
+    <small style="color:var(--dim)">A strip normally holds two songs by one artist. A two-artist card puts two artists' songs on one strip, which lets artists with a single song on the deck. Songs with no genre or year tag are left out when you filter by it. The preview says how many.</small>`;
 }
 /* 3. Ranking */
 function stepRanking() {
@@ -241,6 +243,7 @@ function recipe(forPreview) {
   const ex = m.exclude.split(/[,\n]+/).map((w) => w.trim()).filter(Boolean);
   if (ex.length) r.exclude_artist = ex;
   if (m.maxArtist) r.max_per_artist = +m.maxArtist;
+  if (m.split === 'never') r.split_cards = false; else if (m.split === 'always') r.split_cards = true; else delete r.split_cards;
   if (needsShort()) { r.short = m.short; if (m.short === 'playlists') r.short_playlists = m.shortList; }
   if (m.seed != null) r.seed = m.seed;
   return r;
