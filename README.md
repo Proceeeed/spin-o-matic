@@ -19,14 +19,20 @@ This is an early release, made for people comfortable with a command line.
 ```
 git clone https://github.com/Proceeeed/spin-o-matic.git ~/spin-o-matic
 cd ~/spin-o-matic
-cp .env.example .env                                   # then fill it in
+cp .env.example .env                                   # then fill it in (see below)
 
 python3 -I jukebox/tools/check_library.py              # 1. can your library fill the decks? (a few seconds, no network)
-python3 -I jukebox/tools/build_decks.py --quick        # 2. optional: one first deck in about 5 minutes (29,000 songs), to see it working
-python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (first time: 51 minutes for 29,000 songs)
+python3 -I jukebox/tools/build_decks.py --quick        # 2. optional: one first deck in minutes, to see it working
+python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (the slow step: the first run looks up every song)
 python3 -I jukebox/tools/map_tracks.py                 # 4. match each song to its file
-python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume (first time: about 15 minutes)
+python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume (about 15 minutes for a large library)
 ```
+
+Only three settings in `.env` are needed: `MUSIC_PATH` (the folder Navidrome reads), `NAVIDROME_DB` (the path to its `navidrome.db`) and
+`LISTENBRAINZ_TOKEN`. The rest have working defaults.
+
+**How long it takes.** On a library of 29,000 songs the first-deck step took about 5 minutes, the full build 51 minutes, and the volume step
+is estimated at 15 minutes. Smaller libraries are quicker. You only do this once; later builds reuse what was looked up.
 
 Start it, and have it start with the computer:
 ```
@@ -41,7 +47,8 @@ There is no login, so do not expose it to the internet.
 ## Using it
 - Tap a title to add it to the queue.
 - Host codes, typed on the number keys: `111` chooses a deck, `999` skips the song, and `86` followed by a tap on a title removes
-  that song from the deck and loads another.
+  that song from the deck and loads another. (A screen for building and rebuilding decks is planned; today decks are built from the
+  command line.)
 
 ## Decks
 Four decks are included: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in
@@ -50,6 +57,11 @@ Four decks are included: Something for Everyone, Holiday and Cheer, The 70s and 
 
 Your music files are never changed. The jukebox sends artist and song identifiers or names to ListenBrainz and MusicBrainz to look
 up popularity and release years.
+
+## Where it is going
+This release needs a command line and Linux. The aim is a setup that runs from a browser page, without the command line, and works on
+more than Linux: a container image, a browser-based first-run setup that checks your library and builds the decks, and a way to play the
+music on the screen's own device.
 
 ## License
 - **Code:** Copyright (C) 2026 Proceeeed. [GNU GPL version 3](LICENSE) or, at your option, any later version. It comes with no warranty.
