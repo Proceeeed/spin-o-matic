@@ -117,6 +117,44 @@ def tidy(T):
             a = t.get(k)
             if a and a.isupper() and a.casefold() in seen: t[k] = max(seen[a.casefold()], key=seen[a.casefold()].get)
 
+NOTES = []            # plain-words notes from reading the library (shown by check_library.py)
+
+def _connect(db):
+    return sqlite3.connect(f'file:{os.path.abspath(db)}?mode=ro', uri=True)
+
+def navidrome_users(db):
+    """[(id, user name, display name)] for the Navidrome accounts."""
+    con = _connect(db)
+    try: return con.execute('select id, user_name, name from user order by created_at').fetchall()
+    finally: con.close()
+
+def navidrome_account(db):
+    """(user id, user name) whose stars, ratings and play counts are read, or (None, '') with a note in NOTES.
+    The account is settings.json 'navidrome_user' (matched on user name or display name, ignoring case); with no setting, the
+    only account if there is just one."""
+    users, want = navidrome_users(db), config.navidrome_user().strip().lower()
+    if want:
+        for uid, uname, name in users:
+            if want in (uname.lower(), (name or '').lower()): return uid, uname
+        NOTES.append(f'No Navidrome account called "{config.navidrome_user()}" (accounts: {", ".join(u[1] for u in users)}). Stars and ratings are not used.')
+    elif len(users) == 1: return users[0][0], users[0][1]
+    elif len(users) > 1:
+        NOTES.append(f'Navidrome has {len(users)} accounts ({", ".join(u[1] for u in users)}). Set "navidrome_user" in personal/settings.json to say '
+                     'whose stars, ratings and play counts to use. Until then they are not used.')
+    return None, ''
+
+def navidrome_playlists(db):
+    """{playlist name: {'id', 'owner', 'songs': [song id, ...in playlist order]}} for songs Navidrome still has."""
+    con = _connect(db)
+    try:
+        out = {}
+        for pid, name, owner in con.execute('select p.id, p.name, u.user_name from playlist p left join user u on u.id = p.owner_id order by p.name'):
+            songs = [r[0] for r in con.execute('select t.media_file_id from playlist_tracks t join media_file m on m.id = t.media_file_id '
+                                               'where t.playlist_id = ? and m.missing = 0 order by t.id', (pid,))]
+            out[name] = {'id': pid, 'owner': owner, 'songs': songs}
+        return out
+    finally: con.close()
+
 def navidrome_tracks(db):
     """The library as Navidrome sees it, shaped like the iTunes track list the builder works on. Read in place, read-only.
 
@@ -147,6 +185,14 @@ def navidrome_tracks(db):
                   'Kind': KINDS.get(codec, f'{suffix.upper()} audio file'),
                   'Recording': recording or None, 'ArtistMbid': artist_mbid or None, 'Track': track or None,
                   'Holiday': path in was_holiday or any(SKIPGENRE.search(g) for g in genres)}
+    uid, _ = navidrome_account(db)
+    con = _connect(db)
+    try:
+        ann = {r[0]: r[1:] for r in con.execute("select item_id, play_count, rating, starred from annotation where item_type = 'media_file' and user_id = ?", (uid,))} if uid else {}
+    finally: con.close()
+    for id_, t in T.items():
+        plays, rating, starred = ann.get(id_, (0, 0, 0))
+        t['Plays'], t['Rating'], t['Starred'] = plays or 0, rating or 0, bool(starred)       # this account's own signals; rating is 0 to 5
     tidy(T)
     return T
 

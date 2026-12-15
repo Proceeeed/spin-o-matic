@@ -3,6 +3,7 @@
 Shared defaults live in the code and in recipes/. Anything particular to one owner lives in personal/ (all of it optional):
 
   personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
+                            {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
   personal/genres.json      {"families": {name: regex}}    replaces the pattern of a genre family, for your own genre names
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
   personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it
@@ -37,6 +38,10 @@ def personal(name, default):
         with open(os.path.join(personal_dir(), name), encoding='utf-8') as f: return json.load(f)
     except FileNotFoundError:
         return default
+
+
+def navidrome_user():
+    return personal('settings.json', {}).get('navidrome_user', '')
 
 
 def library_prefix():
