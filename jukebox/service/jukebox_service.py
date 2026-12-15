@@ -16,6 +16,14 @@ API (all JSON; no login by design, the iPad is the only screen):
   POST /api/86 {code, deck, title} -> host: take a song off the deck and load a fresh one (hidden 8-6, then tap a title)
   POST /api/deck {id}        -> load a deck for everyone (hidden 1-1-1); queue and song playing carry on
 
+The deck builder (host only, see host_api.py): off until personal/settings.json has "host_pin".
+  POST /api/host/login {pin}       -> {token}; send it as the X-Host-Token header on everything below
+  GET  /api/host/sources           -> accounts, playlists with sizes, starred / rated / played counts, tag health
+  POST /api/host/preview {recipe}  -> the cards a recipe would give and what it left out; writes nothing
+  POST /api/host/build {recipe, lookup}  -> saves the recipe as the host's own and builds it in the background (one build at a time)
+  GET  /api/host/status            -> the build's progress and result
+  POST /api/host/delete {id}       -> remove a deck (not the one loaded)
+
 Settings (environment or the repo's .env): MUSIC_PATH, JUKEBOX_PORT (8877), JUKEBOX_AUDIO_DEVICE ("auto", or an mpv
 device such as pipewire/bluez_output.00_17_53_59_DB_CC.1; list them with `mpv --audio-device=help`),
 JUKEBOX_VOLUME (0-100, default 100), JUKEBOX_TARGET_LUFS (loudness every song is levelled toward, default -16; needs
@@ -26,6 +34,8 @@ import hashlib, json, math, os, random, socket, subprocess, sys, threading, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import host_api
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 WEB = os.path.join(JUKE, 'prototype')
@@ -415,6 +425,13 @@ class Jukebox:
             self.refresh_preload()
             log('random play stopped after a long pause')
 
+    def reload_index(self):
+        """Read the deck list again: a deck was added or removed by the builder."""
+        with self.lock:
+            try:
+                with open(os.path.join(DECKS, 'index.json'), encoding='utf-8') as f: self.index = json.load(f)
+            except (OSError, ValueError): pass
+
     def set_deck(self, deck_id):
         with self.lock:
             try:                                              # read again: a deck may have been added since the start
@@ -436,6 +453,8 @@ class Jukebox:
 
 
 JB = None
+HOST = None
+MAX_BODY = 1 << 20
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -455,16 +474,37 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body)))
         self.end_headers(); self.wfile.write(body)
 
+    def host_ok(self):
+        if HOST.allowed(self.headers.get('X-Host-Token', '')): return True
+        self.send_json({'ok': False, 'msg': 'Host sign-in needed.'}, 401)
+        return False
+
     def do_GET(self):
-        if self.path.split('?')[0] == '/api/state': return self.send_json(JB.state())
+        p = self.path.split('?')[0]
+        if p == '/api/state': return self.send_json(JB.state())
+        if p.startswith('/api/host/'):
+            if not self.host_ok(): return
+            if p == '/api/host/sources': code, obj = HOST.sources()
+            elif p == '/api/host/status': code, obj = HOST.status()
+            else: return self.send_error(404)
+            return self.send_json(obj, code)
         if self.path.startswith('/api/'): return self.send_error(404)
         super().do_GET()
 
     def do_POST(self):
         n = int(self.headers.get('Content-Length') or 0)
+        if n > MAX_BODY: return self.send_json({'ok': False, 'msg': 'Too large'}, 413)
         try: body = json.loads(self.rfile.read(n) or b'{}')
         except ValueError: return self.send_json({'ok': False, 'msg': 'Bad request'}, 400)
         p = self.path.split('?')[0]
+        if p.startswith('/api/host/'):
+            if p == '/api/host/login': code, obj = HOST.login(body.get('pin', ''))
+            elif not self.host_ok(): return
+            elif p == '/api/host/preview': code, obj = HOST.preview(body.get('recipe'))
+            elif p == '/api/host/build': code, obj = HOST.build(body.get('recipe'), bool(body.get('lookup')))
+            elif p == '/api/host/delete': code, obj = HOST.delete(body.get('id'))
+            else: return self.send_error(404)
+            return self.send_json(obj, code)
         if p == '/api/select': ok, msg = JB.select(str(body.get('code', '')).upper())
         elif p == '/api/skip': ok, msg = JB.skip()
         elif p == '/api/pause': ok, msg = JB.toggle_pause()
@@ -475,9 +515,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    global JB
+    global JB, HOST
     if not MUSIC or not os.path.isdir(MUSIC): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (set it in .env)')
     JB = Jukebox()
+    HOST = host_api.Host(lambda: JB.deck_id, JB.reload_index)
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     srv.daemon_threads = True
     log(f'jukebox on http://0.0.0.0:{PORT}  music={MUSIC}')

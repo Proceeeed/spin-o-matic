@@ -34,6 +34,7 @@ args = [a for a in sys.argv[1:] if not a.startswith('--')]
 QUICK = '--quick' in sys.argv
 REPORT, LOOKUP = '--report' in sys.argv, '--lookup' in sys.argv or QUICK
 ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), None)
+PREVIEW = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--preview=')), None)   # a recipe file to try: nothing is written
 OUT_DIR = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--out=')), os.path.join(ROOT, 'data', 'decks'))
 
 
@@ -233,7 +234,7 @@ def year_of(c):
         if A.get('First'):                                   # already in the song's tags: nothing to look up
             c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or A['First']
             return c['year']
-        cand = [A.get('Year')] if QUICK else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year')]      # a quick look trusts the tag year
+        cand = [A.get('Year')] if QUICK or PREVIEW else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year')]      # a quick look trusts the tag year
         c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min((y for y in cand if y and 1900 <= y <= 2026), default=None)
     return c['year']
 
@@ -527,7 +528,22 @@ def build_sources(r):
     write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in deck[:total]))
     return finish(deck[:total], r)
 
+def preview(path):
+    """Build one recipe file in memory and print the answer as JSON on stdout (the chatter goes to stderr). Nothing is written."""
+    real, sys.stdout = sys.stdout, sys.stderr
+    J.save_cache = lambda: None                                   # a preview leaves the look-up cache as it was
+    def answer(obj): real.write(json.dumps(obj, ensure_ascii=False)); real.flush()
+    r, problems, notes = R.load(path)
+    if problems: return answer({'ok': False, 'problems': problems})
+    try:
+        load(args[0] if args else J.NAVIDROME_DB)
+        recs = build(r)
+    except SystemExit as e: return answer({'ok': False, 'problems': [str(e.code)]})
+    answer({'ok': True, 'id': r['id'], 'name': r['name'], 'about': R.describe(r), 'cards': len(recs), 'letters': LETTERS[:len(recs) // 5],
+            'records': recs, 'warnings': notes, **EXTRA})
+
 def main():
+    if PREVIEW: return preview(PREVIEW)
     if LOOKUP and not J.token():
         sys.exit('LISTENBRAINZ_TOKEN is not set in .env. Popularity lookups need it (free: listenbrainz.org, Settings).')
     load(args[0] if args else J.NAVIDROME_DB)

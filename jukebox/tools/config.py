@@ -4,6 +4,7 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
 
   personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
                             {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
+                            {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/genres.json      {"families": {name: regex}}    replaces the pattern of a genre family, for your own genre names
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
   personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it
@@ -42,6 +43,11 @@ def personal(name, default):
 
 def navidrome_user():
     return personal('settings.json', {}).get('navidrome_user', '')
+
+
+def host_pin():
+    pin = personal('settings.json', {}).get('host_pin', '')
+    return str(pin).strip() if isinstance(pin, (str, int)) and not isinstance(pin, bool) else ''
 
 
 def library_prefix():

@@ -36,7 +36,7 @@ def library():
 def run(*cmd):
     print('  $', ' '.join(os.path.basename(c) if os.sep in c and not c.startswith('--') else c for c in cmd), flush=True)
     r = subprocess.run(cmd, cwd=JUKE)
-    if r.returncode: sys.exit(f'failed ({r.returncode}): {cmd[1] if len(cmd) > 1 else cmd[0]}')
+    if r.returncode: sys.exit(f"failed ({r.returncode}): {next((os.path.basename(c) for c in cmd if c.endswith('.py')), cmd[0])}. The lines above say why.")
 
 
 def install(src, dest):
