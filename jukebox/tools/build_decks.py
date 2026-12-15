@@ -312,7 +312,8 @@ def build(r):
     BANNED = banned_for(r['id'])
     EXTRA.clear()
     print(f"\n== {r['name']}", flush=True)
-    if r['source']['type'] != 'library' or r['rank'] != 'popularity': return build_sources(r)
+    narrowed = r.get('schema') == 2 and (r.get('genre') or r.get('genre_any') or r.get('text'))     # a version 2 deck narrowed by genre: a short pool must follow its `short` choice, not be quietly filled
+    if r['source']['type'] != 'library' or r['rank'] != 'popularity' or narrowed: return build_sources(r)
     TOTAL = r['cards']                                                  # version 1 recipes: 240
     # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
     if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
