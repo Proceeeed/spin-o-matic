@@ -12,14 +12,13 @@ class Version1(unittest.TestCase):
         self.assertEqual((problems, warnings), ([], []))
         self.assertEqual((r['schema'], r['rank'], r['short'], r['cards']), (1, 'popularity', 'filler', 240))
         self.assertEqual(r['source']['type'], 'library')
-        self.assertEqual(R.not_built_yet(r), [])
     def test_v1_filters_pass_through(self):
         r, problems, _ = check(any_genre=True, decade_cap=0.2, years=[1970, 1979], max_per_artist=2, min_listens=0, also=[['A', 'B']])
         self.assertEqual(problems, []); self.assertEqual(r['decade_cap'], 0.2)
     def test_shipped_recipes_are_valid(self):
         for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'recipes', '*.json')):
             r, problems, warnings = R.load(f)
-            self.assertEqual((problems, warnings, R.not_built_yet(r)), ([], [], []), f)
+            self.assertEqual((problems, warnings), ([], []), f)
     def test_v2_fields_need_schema_2(self):
         _, problems, _ = check(rank='stars')
         self.assertTrue(any('schema' in p for p in problems))
@@ -34,7 +33,6 @@ class Version2(unittest.TestCase):
     def test_playlist_deck(self):
         r, problems, _ = check(schema=2, source={'type': 'playlists', 'playlists': ['A', 'B']}, rank='random', seed=7, cards=40, short='round')
         self.assertEqual(problems, [])
-        self.assertEqual(len(R.not_built_yet(r)), 4)
         self.assertIn('"A" and "B"', R.describe(r))
     def test_playlists_source_needs_names(self):
         for src in ({'type': 'playlists'}, {'type': 'playlists', 'playlists': []}, {'type': 'playlists', 'playlists': [1]}):

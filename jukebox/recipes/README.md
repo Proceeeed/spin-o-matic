@@ -49,5 +49,14 @@ A recipe with `"schema": 2` can say where its songs come from, how the best are 
 
 Stars, ratings and plays come from one Navidrome account: set `navidrome_user` in `personal/settings.json` (see `tools/config.py`).
 
-**Status:** the fields are read and checked now; the builder still builds only the version 1 behavior and says so if a recipe asks for more.
+**How the builder uses them**
+- A recipe with a playlist, starred or rating source, or any ranking except `popularity`, is built from that source. Playlist decks are shuffled
+  onto the keypad (the seed is saved in the deck file, so a rebuild can repeat the shuffle or draw a new one) and keep every song; other
+  sources allow an artist at most 3 cards unless `max_per_artist` says otherwise.
+- **`short`:** when the source gives fewer cards than `cards`, `round` makes the deck smaller, to whole pages (never under 20 cards);
+  `random` tops up with random songs; `playlists` tops up from `short_playlists`; `similar` tops up with songs by the same artists, then the same
+  genre and decade, the same decade, the same genre, then anything. `filler` and `ask` stop with a plain message saying what to choose.
+  The deck-building screen asks; a recipe file has to say. (A library source ranked by popularity keeps the old filler.)
+- The other recipe settings (`genre`, `years`, `exclude_artist` ...) still filter every source and every fill.
+
 Run `python3 -I tests/test_recipe.py` from `jukebox/` to check the recipe reader.

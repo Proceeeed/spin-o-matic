@@ -117,16 +117,6 @@ def load(path):
     return normalize(raw, label)
 
 
-def not_built_yet(r):
-    """What this recipe asks for that the builder does not do yet (until phase 3 of the deck builder plan)."""
-    out = []
-    if r['source']['type'] != 'library': out.append(f'a {r["source"]["type"]} source')
-    if r['rank'] != 'popularity': out.append(f'ranking by {r["rank"]}')
-    if r['short'] not in ('filler', 'ask'): out.append(f'short "{r["short"]}"')
-    if r['cards'] != DEFAULT_CARDS: out.append(f'a deck of {r["cards"]} cards')
-    return out
-
-
 def describe(r):
     """One plain sentence about the deck this recipe makes."""
     s = r['source']

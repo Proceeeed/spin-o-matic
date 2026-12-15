@@ -23,7 +23,7 @@ Run from jukebox/:
 --quick builds only the first deck, from a quick look-up of the 300 artists with the most songs (minutes, not an hour): a first look
 while the full run is still to come.  Run check_library.py first to see whether the library can fill the decks.
 """
-import sys, os, re, math, json, collections, hashlib
+import sys, os, re, math, json, collections, hashlib, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jukelib as J
@@ -46,6 +46,8 @@ def put_json(path, obj, **kw):
 BASE = list('ABCDEFGHJKLMNPQRSTUVWXYZ')                     # A-Z without I and O
 LETTERS = BASE + [L + L for L in BASE]                    # then AA, BB ... ZZ: 48 columns of 5 cards = 480 songs
 TOTAL, MIN_LISTENS, EXTRA_MIN, GAP = len(LETTERS) * 5, 25_000, 150_000, 8     # cards, A-side floor, floor for a 2nd/3rd card by one artist, same-artist spacing
+DB = None                                                    # the library file, set by load()
+EXTRA = {}                                                   # what the last deck wants saved in its file (the seed)
 NEVER = set()                                                # artist keys to block from every deck
 # (artist, A-side) -> year, where the lookups get it wrong
 YEAR_FIX = {(a, t): y for a, t, y in J.config.personal('year_fixes.json', [])}
@@ -54,7 +56,8 @@ assert FAM_TOTAL == 120
 
 T, ok, FAM_NAMES, POP = {}, None, {}, {}
 def load(library):
-    global T, ok, FAM_NAMES, POP
+    global T, ok, FAM_NAMES, POP, DB
+    DB = library
     _best.clear()
     T, _, _, ok = J.load_library(library)
     FAM_NAMES = J.artist_names(T, ok)
@@ -106,13 +109,14 @@ def is_xmas(t, recipe):
     return bool(recipe.get('allow_genre') and XMAS and XMAS.search(t['Name'] + ' ' + (t.get('Album') or '')))
 
 # ---------- the pool of songs a recipe may draw from ----------
-def pool(r, exclude_artists=frozenset()):
+def pool(r, exclude_artists=frozenset(), only=None):
     gx, tx, ex = rx(r.get('genre')), rx(r.get('text')), rx(r.get('exclude_genre'))
     allow, bad_artists = rx(r.get('allow_genre')), {a.lower() for a in r.get('exclude_artist', [])}
     lo = (r.get('years') or [0])[0]
     also = {song_key(a, t) for a, t in r.get('also', [])}              # songs named outright, whatever their words or genre
     out = []
     for tid, t in T.items():
+        if only is not None and tid not in only: continue                # a source other than the whole library
         if not ok(tid, t, allow) or J.artist_key(t) in NEVER or J.artist_key(t) in exclude_artists: continue
         g = t.get('Genre') or ''
         if t.get('Holiday') and not J.SKIPGENRE.search(g): g += '; holiday'     # so the holiday deck finds it
@@ -274,7 +278,10 @@ def arrange(cards, key):
 def build(r):
     global BANNED
     BANNED = banned_for(r['id'])
+    EXTRA.clear()
     print(f"\n== {r['name']}", flush=True)
+    if r['source']['type'] != 'library' or r['rank'] != 'popularity': return build_sources(r)
+    TOTAL = r['cards']                                                  # version 1 recipes: 240
     # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
     if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
     songs = pool(r)
@@ -311,6 +318,10 @@ def build(r):
         print(f'  pool gave {len(main) - len(extra)} cards; {len(extra)} filler')
     key = (lambda c: c['kind']) if r.get('filler') else (lambda c: (year_of(c) or 0) // 10) if r.get('any_genre') else (lambda c: c['fam'])
     deck = arrange(main, key)[:TOTAL]
+    return finish(deck, r)
+
+def finish(deck, r):
+    """The finished cards as deck records, with the report of what was picked."""
     for c in deck: year_of(c)
     J.save_cache()
     cut = sorted(c['score'] for c in deck)[int(len(deck) * 0.8)]
@@ -326,6 +337,160 @@ def build(r):
         print(f"  {L}{s*2+1}/{L}{s*2+2} [{c.get('kind','')[:1]}{c['fam'][:5]:5s}] {x['artistA']}: \"{x['titleA']}\" ({listens(c['A']):,}) / \"{x['titleB']}\" {x['year']}{' HIT' if x['hit'] else ''}")
     return recs
 
+# ---------- version 2 recipes: a source other than the whole library, or a ranking other than popularity ----------
+def rnd(seed, key):
+    """A fixed pseudo-random number from 0 to 1 for this seed and key: the same seed always gives the same draw."""
+    return int(hashlib.sha1(f'{seed}:{key}'.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+
+def scorer(mode, seed):
+    """Song -> number, for a ranking. The popularity term is small: it only ever settles ties between equal songs."""
+    pop = lambda t: min(0.9, math.log10(1 + listens(t)) / 10) * 0.1
+    if mode == 'stars':
+        return lambda tid, t: (10 if t.get('Starred') else 0) + t.get('Rating', 0) + min(0.4, math.log2(1 + t.get('Plays', 0)) / 25) + pop(t)
+    if mode == 'plays': return lambda tid, t: math.log2(1 + t.get('Plays', 0)) + pop(t)
+    if mode == 'random': return lambda tid, t: rnd(seed, tid)
+    return score
+
+def source_ids(r):
+    """The set of song ids a source allows, or None for the whole library. Stops with a plain message if the source is empty."""
+    s = r['source']
+    if s['type'] == 'playlists': return playlist_ids(s['playlists'], r)
+    if s['type'] == 'starred': ids, what = {i for i, t in T.items() if t.get('Starred')}, 'starred songs'
+    elif s['type'] == 'rating': ids, what = {i for i, t in T.items() if t.get('Rating', 0) >= s['min_rating']}, f"songs rated {s['min_rating']} stars or more"
+    else: return None
+    if not ids: sys.exit(f"{r['name']}: no {what} were found for this account. " + ' '.join(J.NOTES))
+    return ids
+
+def playlist_ids(names, r):
+    if not (DB or '').endswith('.db'): sys.exit(f"{r['name']}: playlists are read from Navidrome, and this library is not a Navidrome database.")
+    lists = J.navidrome_playlists(DB)
+    folded = {n.casefold(): n for n in lists}
+    ids, missing = [], []
+    for n in names:
+        real = n if n in lists else folded.get(n.casefold())
+        if real: ids += lists[real]['songs']
+        else: missing.append(n)
+    if missing: sys.exit(f"{r['name']}: no playlist called {', '.join(repr(m) for m in missing)}. Navidrome has: {', '.join(sorted(lists)) or 'none'}.")
+    return set(ids)
+
+def v2_cards(songs, sc):
+    """Cards from songs. An artist's songs pair up, best first; the odd ones left over share a strip with another artist's.
+    Returns (cards, a song left over or None)."""
+    byart = collections.defaultdict(list)
+    for tid, t in songs: byart[J.artist_key(t)].append((tid, t))
+    pairs, singles = [], []
+    for items in byart.values():
+        seen, uniq = set(), []
+        for x in sorted(items, key=lambda x: (sc(*x), not J.BAD.search(x[1]['Name']), rnd('tie', x[0])), reverse=True):
+            n = J.norm(x[1]['Name'])
+            if n not in seen: seen.add(n); uniq.append(x)
+        pairs += zip(uniq[0::2], uniq[1::2])
+        if len(uniq) % 2: singles.append(uniq[-1])
+    singles.sort(key=lambda x: (sc(*x), rnd('tie', x[0])), reverse=True)
+    pairs += zip(singles[0::2], singles[1::2])
+    spare = singles[-1] if len(singles) % 2 else None
+    return [{'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
+             'A': A, 'B': B, 'tidA': ta, 'tidB': tb} for (ta, A), (tb, B) in pairs], spare
+
+def fill_cards(songs, need, sc, per_artist, avoid):
+    """The best `need` cards from these songs, an artist on at most `per_artist` of them, new artists (not in `avoid`) first."""
+    cards, _ = v2_cards(songs, sc)
+    cards.sort(key=lambda c: -c['score'])
+    out, taken, n = [], set(), collections.Counter()
+    for stay_clear in (True, False):
+        for c in cards:
+            if len(out) >= need: break
+            if id(c) in taken or any(n[a] >= per_artist for a in c['artists']) or (stay_clear and c['artists'] & avoid): continue
+            out.append(c); taken.add(id(c)); n.update(c['artists'])
+    return out
+
+SIMILAR = {1: 'by the same artists', 2: 'same genre and decade', 3: 'same decade', 4: 'same genre', 5: 'anything left'}
+
+def fill_short(r, main, total, seed, sc):
+    """The source gave too few cards for the deck: do what the recipe's "short" says. Returns (cards, deck size)."""
+    short, have = r['short'], len(main)
+    need = total - have
+    what = f"{r['name']}: the source gives only {have} cards ({have * 2} songs) for a deck of {total}."
+    if short in ('filler', 'ask'):
+        sys.exit(f'{what} Say what to do about it: "short" can be "round" (a smaller deck), "random", "similar" or "playlists" (top up from others).')
+    if short == 'round':
+        size = have // 10 * 10
+        if size < 20: sys.exit(f'{what} Rounded down to whole pages that is {size} cards, under the minimum of 20 (one spread, 40 songs): it needs filling, with "random", "similar" or "playlists".')
+        print(f'  short source: {have} cards; rounded down to {size} cards ({size // 10} pages), leaving out the {have - size} lowest')
+        return main[:size], size
+    used = {x for c in main for x in (c['tidA'], c['tidB'])}
+    arts = set().union(*[c['artists'] for c in main]) if main else set()
+    fr = {**r, 'min_listens': 0, 'any_genre': True}                  # the recipe's own filters still apply to the fill
+    counts = {}
+    if short == 'random':
+        songs = [x for x in pool(fr) if x[0] not in used]
+        extra = fill_cards(songs, need, scorer('random', seed), 1, arts)
+        counts['random'] = len(extra)
+    elif short == 'playlists':
+        ids = playlist_ids(r['short_playlists'], r)
+        songs = [x for x in pool(fr, only=ids) if x[0] not in used]
+        extra = fill_cards(songs, need, sc, 99, set())
+        counts['from ' + ' and '.join(r['short_playlists'])] = len(extra)
+    else:                                                            # similar, nearest first
+        src = [c[k] for c in main for k in ('A', 'B')]
+        genres = {(t.get('Genre') or '').lower() for t in src} - {''}
+        decs = {t['Year'] // 10 for t in src if t.get('Year')}
+        def tier(t):
+            g, d = (t.get('Genre') or '').lower(), (t['Year'] // 10 if t.get('Year') else None)
+            gm, dm = g in genres, d in decs
+            return 1 if J.artist_key(t) in arts else 2 if gm and dm else 3 if dm else 4 if gm else 5
+        by = collections.defaultdict(list)
+        for x in pool(fr):
+            if x[0] not in used: by[tier(x[1])].append(x)
+        sim = lambda tid, t: score(tid, t) + 0.001 * rnd(seed, tid)
+        extra = []
+        for k in sorted(by):
+            if len(extra) >= need: break
+            got = fill_cards(by[k], need - len(extra), sim, 3 if k == 1 else 1, set() if k == 1 else arts | set().union(*[c['artists'] for c in extra]) if extra else arts)
+            for c in got: c['tier'] = SIMILAR[k]
+            if got: counts[SIMILAR[k]] = len(got)
+            extra += got
+    if len(extra) < need:
+        sys.exit(f'{what} Filling it with "{short}" found only {len(extra)} of the {need} cards missing.')
+    for c in extra: c['kind'] = 'filler'
+    print(f'  short source: {have} cards of {total}; filled {need} ({short}): ' + ', '.join(f'{n} {k}' for k, n in counts.items()))
+    return main + extra, total
+
+def spread(cards):
+    """In the order given, but an artist is never within GAP cards of themself."""
+    left, out = list(cards), []
+    while left:
+        near = set().union(*[c['artists'] for c in out[-GAP:]]) if out else set()
+        out.append(left.pop(next((i for i, c in enumerate(left) if not c['artists'] & near), 0)))
+    return out
+
+def build_sources(r):
+    total, src = r['cards'], r['source']
+    seed = r['seed'] if r['seed'] is not None else random.randrange(1, 10 ** 6)
+    EXTRA['seed'] = seed
+    sc = scorer(r['rank'], seed)
+    only = source_ids(r)
+    songs = pool({**r, 'min_listens': 0, 'any_genre': True}, only=only)
+    cards, spare = v2_cards(songs, sc)
+    if r.get('years'):
+        lo, hi = r['years']
+        cards = [c for c in cards if year_of(c) and lo <= year_of(c) <= hi]
+    print(f"  source: {len(songs)} songs usable of {len(only) if only is not None else len(T)}; {len(cards)} cards" + (' (1 song left over)' if spare else ''))
+    cap = r.get('max_per_artist') or (None if src['type'] == 'playlists' else 3)      # a playlist keeps every song; elsewhere no artist takes over
+    ranked = sorted(cards, key=lambda c: -c['score'])
+    main, n = [], collections.Counter()
+    for c in ranked:
+        if len(main) >= total: break
+        if cap and any(n[a] >= cap for a in c['artists']): continue
+        main.append(c); n.update(c['artists'])
+    if len(main) < total:                                           # the cap only matters when there is a choice
+        have = {id(c) for c in main}
+        main += [c for c in ranked if id(c) not in have][:total - len(main)]
+    for c in main: c['kind'] = 'main'
+    if len(main) < total: main, total = fill_short(r, main, total, seed, sc)
+    deck = spread(sorted(main, key=lambda c: rnd(seed, c['tidA']))) if src['type'] == 'playlists' else arrange(main, lambda c: c['kind'])
+    return finish(deck[:total], r)
+
 def main():
     if LOOKUP and not J.token():
         sys.exit('LISTENBRAINZ_TOKEN is not set in .env. Popularity lookups need it (free: listenbrainz.org, Settings).')
@@ -337,7 +502,6 @@ def main():
         if ONLY and ONLY not in (rid, r.get('id')): continue             # only the recipe asked for is checked and built
         for n in notes: print('note:', n)
         trouble += problems
-        if not problems: trouble += [f'{rid}.json asks for {x}, which the builder cannot do yet' for x in R.not_built_yet(r)]
         recipes.append(r)
     if trouble: sys.exit('These recipes cannot be built:\n  ' + '\n  '.join(trouble))
     recipes.sort(key=lambda r: r.get('order', 99))
@@ -346,13 +510,13 @@ def main():
     for r in recipes:
         if ONLY and r['id'] != ONLY: continue
         recs = build(r)
-        if len(recs) != TOTAL:
-            sys.exit(f"{r['id']}: only {len(recs)} cards of the {TOTAL} a deck needs. The library is too small or too thin for it: "
+        if len(recs) != r['cards'] and not (r['short'] == 'round' and len(recs) % 10 == 0 and len(recs) >= 20):
+            sys.exit(f"{r['id']}: only {len(recs)} cards of the {r['cards']} a deck needs. The library is too small or too thin for it: "
                      "run  python3 -I jukebox/tools/check_library.py  to see what is missing.")
         index.append({'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'order': r.get('order', 99)})
         if not REPORT:
             put_json(os.path.join(OUT_DIR, r['id'] + '.json'),
-                     {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS, 'records': recs}, ensure_ascii=False, indent=1)
+                     {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, ensure_ascii=False, indent=1)
     if not REPORT and not ONLY:
         if QUICK: print('\nA first deck only. Run the full build (build_decks.py --lookup) for the rest.')
         put_json(os.path.join(OUT_DIR, 'index.json'), {'default': recipes[0]['id'], 'decks': index}, indent=1)
