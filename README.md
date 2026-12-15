@@ -3,7 +3,7 @@
 **A curated jukebox for the music you own.**
 
 A wall-box jukebox for the music you already own. Guests pick from a small, curated slice of your collection, on printed
-title strips on an iPad or phone, by strip and code, with no search, no account and no setup. The computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
+title strips on any screen with a web browser, by strip and code, with no search, no account and no setup. The computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
 
 This is an early release, made for people comfortable with a command line.
 
@@ -35,7 +35,7 @@ ln -sf ~/jukebox/jukebox/service/jukebox.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now jukebox
 loginctl enable-linger $USER
 ```
-Then open `http://<computer's address>:8877` on the iPad or phone. If there is a firewall, allow that port on your home network only.
+Then open `http://<computer's address>:8877` in a web browser on any screen that can reach the computer over your home network: a tablet, laptop, monitor or TV. The screen shows the jukebox in landscape and needs to be at least 900 pixels wide. It only sends picks; the computer plays the music through its own speakers. If there is a firewall, allow that port on your home network only.
 There is no login, so do not expose it to the internet.
 
 ## Using it
