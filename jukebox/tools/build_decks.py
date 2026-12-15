@@ -134,7 +134,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if gx or tx or gax:
             if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
                 no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
-        elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'genre in no family'); continue
+        elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'a genre that is not music (spoken word, sound effects)' if J.GENRE_MODE == 'library' else 'genre in no family'); continue
         if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
         if r.get('min_listens', MIN_LISTENS) > 0 and not listens(t) > 0:
             no('no popularity found (no MusicBrainz id)' if not (t.get('ArtistMbid') or t.get('Recording')) else 'no popularity found'); continue
@@ -256,9 +256,12 @@ def pick_top(cards, need, r):
 
 def pick_families(cards, total):
     """By genre-family quota (scaled to `total`), best first, no decade dominating a family; then top up."""
-    quota = {n: max(1, round(q * total / FAM_TOTAL)) for n, _, q in J.FAMILIES}
-    while sum(quota.values()) > total: quota[max(quota, key=quota.get)] -= 1
-    while sum(quota.values()) < total: quota[max(quota, key=quota.get)] += 1
+    if J.GENRE_MODE == 'library':
+        quota = J.genre_quotas(J.genre_mix(T, ok), total)                # the library's own genres, in proportion
+    else:
+        quota = {n: max(1, round(q * total / FAM_TOTAL)) for n, _, q in J.FAMILIES}
+        while sum(quota.values()) > total: quota[max(quota, key=quota.get)] -= 1
+        while sum(quota.values()) < total: quota[max(quota, key=quota.get)] += 1
     byfam, picked = collections.defaultdict(list), []
     for c in sorted(cards, key=lambda c: c['score'], reverse=True): byfam[c['fam']].append(c)
     for fam, lst in byfam.items():

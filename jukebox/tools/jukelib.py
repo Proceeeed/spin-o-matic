@@ -48,10 +48,49 @@ MORE = {
 }
 MORE = {genre: name for name, genres in MORE.items() for genre in genres.split('|')}
 
+GENRE_MODE = config.genre_mode()
+NOT_MUSIC = re.compile(config.not_music_genres() or r'(?!)', re.I)
+
 def family(genre):
+    """The group a song's genre belongs to. In 'library' mode that is the genre itself (any genre that is music); in 'families' mode, one of the fixed eleven."""
+    if GENRE_MODE == 'library':
+        g = (genre or '').strip()
+        return None if not g or NOT_MUSIC.search(g) else g.lower()
     for name, rx, _ in FAMILIES:
         if re.search(rx, genre or '', re.I): return name
     return MORE.get((genre or '').lower())
+
+def genre_mix(T, ok):
+    """{genre: songs} for the library's own genres (each song's first genre): what standard decks are shared out by."""
+    import collections
+    n = collections.Counter()
+    for tid, t in T.items():
+        if ok(tid, t):
+            f = family(t.get('Genre'))
+            if f: n[f] += 1
+    return n
+
+def genre_quotas(mix, total, share=0.15, floor=5):
+    """Cards per genre out of `total`: the square root of each genre's size (so a small genre still has a place), no genre over `share`
+    of the deck, genres under `floor` songs left to the top-up. Always adds up to `total`."""
+    import math
+    w = {g: math.sqrt(n) for g, n in mix.items() if n >= floor}
+    if not w: return {}
+    w = dict(sorted(w.items(), key=lambda x: -x[1])[:total])
+    cap = max(share, 1 / len(w))
+    for _ in range(8):                                             # shares, with the big genres held to the cap and the rest scaled up
+        s = sum(w.values()); sh = {g: v / s for g, v in w.items()}
+        over = {g for g, v in sh.items() if v > cap}
+        if not over: break
+        fixed = len(over) * cap; rest = sum(v for g, v in w.items() if g not in over)
+        w = {g: (cap * rest / max(1e-9, 1 - fixed) if g in over else v) for g, v in w.items()}
+    s = sum(w.values()); raw = {g: v / s * total for g, v in w.items()}
+    q = {g: max(1, int(v)) for g, v in raw.items()}
+    while sum(q.values()) > total: q[max(q, key=q.get)] -= 1
+    left = sorted(raw, key=lambda g: raw[g] - int(raw[g]), reverse=True)
+    i = 0
+    while sum(q.values()) < total: q[left[i % len(left)]] += 1; i += 1
+    return q
 
 def artist_key(t):
     a = t.get('Album Artist') if t.get('Album Artist') and not t.get('Compilation') else t.get('Artist')

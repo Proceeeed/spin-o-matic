@@ -58,6 +58,10 @@ The Library tab of the same page shows the same check later: how many songs lack
 whose stars and ratings to use, and the one rule that keeps songs off the regular decks: Christmas and holiday songs. That rule is a setting
 (`skip_genres` in `personal/settings.json`, or the box on the Library tab); the Holiday deck uses those songs either way.
 
+Standard decks follow your library's own genres, not a fixed list: each genre gets a share of the cards by how much of it you have (a small
+genre still gets a place, and none takes more than about 15% of a deck). Only genres that are not music, such as spoken word and sound effects,
+are kept off. The Library tab shows the genres in use. An older fixed list of eleven families is still available as `"genre_mode": "families"`.
+
 ## Building your own decks
 Open `builder.html` on the jukebox (or press `111` and tap "Build or change decks"). It asks for the host PIN, which you set as
 `"host_pin"` in `jukebox/personal/settings.json`; with no PIN set the builder stays off. Pick where the songs come from (the whole library,
