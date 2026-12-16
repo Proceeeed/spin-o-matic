@@ -232,7 +232,13 @@ class Host:
             except (OSError, ValueError): continue
             out.append({'id': rid, 'name': r.get('name', rid), 'blurb': r.get('blurb', ''), 'loaded': False, 'built': False,
                         'built_in': os.path.exists(os.path.join(JUKE, 'recipes', rid + '.json')), 'own': os.path.exists(os.path.join(config.personal_dir(), 'recipes', rid + '.json'))})
-        return 200, {'ok': True, 'decks': out}
+        examples = []
+        for rid, path in config.example_recipes(JUKE).items():
+            try:
+                with open(path, encoding='utf-8') as f: r = json.load(f)
+            except (OSError, ValueError): continue
+            examples.append({'id': rid, 'name': r.get('name', rid), 'blurb': r.get('blurb', ''), 'recipe': r})
+        return 200, {'ok': True, 'decks': out, 'examples': examples}
 
     # ---- building -----------------------------------------------------------------------------------------------------
     def build(self, recipe, lookup=False):

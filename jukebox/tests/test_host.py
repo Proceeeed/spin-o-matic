@@ -33,7 +33,7 @@ class Recipes(unittest.TestCase):
             self.assertEqual(h.preview(bad)[0], 400); self.assertEqual(h.build(bad)[0], 400)
     def test_a_built_in_id_cannot_be_overwritten(self):
         h = H.Host(lambda: 'x', lambda: None)
-        code, out = h.build({'id': 'the-70s', 'name': 'Mine'})
+        code, out = h.build({'id': 'something-for-everyone', 'name': 'Mine'})
         self.assertEqual(code, 400); self.assertIn('built-in', out['problems'][0])
     def test_delete_refuses_odd_ids_and_the_loaded_deck(self):
         h = H.Host(lambda: 'loaded', lambda: None)

@@ -133,9 +133,28 @@ the songs you ask for are too few, the builder asks what to do: add other playli
 The page has no encryption of its own, so keep the jukebox on your home network.
 
 ## The included decks
-Four decks come with it: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in `jukebox/recipes/`. Put your
-own in `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and `jukebox/tools/config.py` for the personal settings.
+Two decks come with it: Something for Everyone and Holiday and Cheer. Each is a short recipe in `jukebox/recipes/`. Put your own in
+`jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and `jukebox/tools/config.py` for the personal settings.
 To rebuild a deck: the Rebuild button on the Decks tab, or `python3 -I jukebox/tools/refresh_deck.py <deck-id> --lookup`.
+
+The Decks tab also lists **examples to start from**, such as "A decade". An example is never built by itself. "Start from this" opens the
+new-deck steps with the example filled in, and you change what you like and name it.
+
+### Decks by decade, and getting correct years
+A decade deck is only as good as the years in your tags, which is why none comes built in. A song on a compilation or a reissue often carries
+that release's year, not the song's: a 1990 "Remasters" album full of songs from the 1970s puts them in a 1990s deck.
+
+How the jukebox reads a year: a song's **original date** tag counts first, then its album year. On a compilation, a date that only repeats the
+release year is not trusted, and the original album in your own library, when it is there, dates the song. A full build (with a ListenBrainz
+token) also asks MusicBrainz for the date each recording first came out on any release.
+
+To get correct years into the files themselves:
+- Look at the **Library tab**: it counts the songs with no year.
+- Tag your files from MusicBrainz, which keeps a first-release date for every recording. Tools such as MusicBrainz Picard and beets do that;
+  check what they write into the *original date* tag, because for a song on a compilation the date of the compilation is not the date of the song.
+- Or edit the original date by hand with any tag editor, for the albums that matter to you.
+
+Then rebuild the deck, and use its preview to see the years.
 
 ## What it sends out
 Building decks sends artist and song names or MusicBrainz identifiers to MusicBrainz and, if you gave a token, to ListenBrainz, to look up

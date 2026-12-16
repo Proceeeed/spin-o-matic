@@ -60,3 +60,8 @@ Stars, ratings and plays come from one Navidrome account: set `navidrome_user` i
 - The other recipe settings (`genre`, `years`, `exclude_artist` ...) still filter every source and every fill.
 
 Run `python3 -I tests/test_recipe.py` from `jukebox/` to check the recipe reader.
+
+## Examples
+`recipes/examples/` holds recipes that are never built by themselves. The builder lists them on the Decks tab as "Examples to start from",
+and "Start from this" opens the new-deck steps with the recipe filled in. "A decade" is one: decade decks depend on the years in your tags
+being right, so they are an example to adapt, not a deck that ships built (see the README, "Decks by decade, and getting correct years").

@@ -1,0 +1,10 @@
+{
+ "schema": 2,
+ "id": "a-decade",
+ "name": "A decade (example)",
+ "blurb": "Everything first released in a range of years. An example to start from: change the years.",
+ "source": {"type": "library"},
+ "rank": "popularity",
+ "years": [1970, 1979],
+ "cards": 240
+}

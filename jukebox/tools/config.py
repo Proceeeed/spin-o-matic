@@ -93,6 +93,11 @@ def navidrome_db():
     return path if os.path.isabs(path) else os.path.join(REPO, path)
 
 
+def example_recipes(juke=JUKE):
+    """{id: recipe file}: examples to start a deck from. They are never built by themselves."""
+    return {os.path.basename(f)[:-5]: f for f in sorted(glob.glob(os.path.join(juke, 'recipes', 'examples', '*.json')))}
+
+
 def recipes(juke=JUKE):
     """{deck id: recipe file}: the shared recipes, with the owner's added or laid over them."""
     out = {}

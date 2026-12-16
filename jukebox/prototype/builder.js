@@ -53,12 +53,12 @@ function showTab(name) {
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
 /* ---------- the installed decks ---------- */
-let decks = [];
+let decks = [], examples = [];
 async function showDecks() {
   $('decksView').innerHTML = '<p>Loading…</p>';
   const { status, data } = await host('decks');
   if (status !== 200) { $('decksView').innerHTML = `<p class="note">${esc(data.msg || 'Could not read the decks.')}</p>`; return; }
-  decks = data.decks;
+  decks = data.decks; examples = data.examples || [];
   $('decksView').innerHTML = decks.map((d) => `<div class="deck">
     <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.built === false ? '<span class="tag">NOT BUILT YET</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
       <div class="bl">${esc(d.blurb)}${d.cards ? ` · ${d.cards} cards, ${d.cards / 5} letters` : ''}</div></div>
@@ -67,7 +67,9 @@ async function showDecks() {
       ${d.recipe ? `<button class="btn small" data-act="edit" data-id="${esc(d.id)}">Edit</button>` : ''}
       <button class="btn small${d.built === false ? ' go' : ''}" data-act="rebuild" data-id="${esc(d.id)}">${d.built === false ? 'Build' : 'Rebuild'}</button>
       ${d.built === false ? '' : `<button class="btn small warn" data-act="delete" data-id="${esc(d.id)}" ${d.loaded ? 'disabled title="Load another deck first"' : ''}>Delete</button>`}
-    </div></div>`).join('') + '<p class="msg" id="decksMsg" role="status"></p>';
+    </div></div>`).join('') + (examples.length ? '<h3 class="exh">Examples to start from</h3>' + examples.map((x) => `<div class="deck">
+    <div><span class="nm">${esc(x.name)}</span><span class="tag">EXAMPLE</span><div class="bl">${esc(x.blurb)}</div></div>
+    <div class="acts"><button class="btn small go" data-act="example" data-id="${esc(x.id)}">Start from this</button></div></div>`).join('') : '') + '<p class="msg" id="decksMsg" role="status"></p>';
 }
 let sureTimer;
 $('decksView').addEventListener('click', async (e) => {
@@ -76,6 +78,8 @@ $('decksView').addEventListener('click', async (e) => {
   if (b.dataset.act === 'load') {
     const r = await fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
     msg.textContent = r.msg || ''; if (r.ok) showDecks();
+  } else if (b.dataset.act === 'example') {
+    editDeck({ recipe: examples.find((x) => x.id === id).recipe }, true);
   } else if (b.dataset.act === 'edit') {
     editDeck(decks.find((d) => d.id === id));
   } else if (b.dataset.act === 'rebuild') {
@@ -109,10 +113,10 @@ async function newDeck(model) {
   renderStep();
 }
 const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist', 'split_cards']);
-function editDeck(d) {
+function editDeck(d, asNew) {
   let r = d.recipe; const n = freshModel();
   n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
-  Object.assign(n, { id: r.id, name: r.name, blurb: r.blurb || '', editing: true, rank: r.rank || 'popularity', pages: (r.cards || 240) / 10, seed: r.seed == null ? null : r.seed });
+  Object.assign(n, { id: asNew ? '' : r.id, name: asNew ? r.name.replace(/\s*\(example\)$/i, '') : r.name, blurb: r.blurb || '', editing: !asNew, rank: r.rank || 'popularity', pages: (r.cards || 240) / 10, seed: r.seed == null ? null : r.seed });
   const s = r.source || { type: 'library' };
   n.srcType = s.type || 'library'; n.playlists = s.playlists || []; n.minRating = s.min_rating || 5;
   if (r.years) { n.yearFrom = r.years[0]; n.yearTo = r.years[1]; }
@@ -193,6 +197,9 @@ const genreCountText = () => m.holiday && !m.genrePick.length ? `Holiday songs c
 function stepFilters() {
   return `<h2>Narrow it down <small style="color:var(--dim)">(all optional)</small></h2>
     <div class="row"><label>Years</label><input type="number" data-f="yearFrom" value="${esc(m.yearFrom)}" placeholder="from" style="width:110px"> to <input type="number" data-f="yearTo" value="${esc(m.yearTo)}" placeholder="to" style="width:110px"></div>
+    <p class="hint" style="margin:-4px 0 10px;color:var(--dim);font-size:.9em">Years come from your files' tags: the original date when there is one, otherwise the album's year.
+      Compilations and reissues often carry the wrong year (a 1990 "Remasters" album holding songs from the 1970s). The Library tab shows how many
+      songs have no year; a full build also asks MusicBrainz for each song's first release date, and tagging your files with MusicBrainz Picard fixes the source.</p>
     ${genrePicker()}
     <div class="row"><label>Or type words</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, christmas (matches any of a song's genres)" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Leave out artists</label><input type="text" data-f="exclude" value="${esc(m.exclude)}" placeholder="names, separated by commas" style="flex:1;min-width:260px"></div>
@@ -399,7 +406,7 @@ function healthHtml(d) {
     <p>${fmt(d.usable)} songs by ${fmt(d.artists)} artists can go on a deck (${fmt(d.artists_two)} artists have two or more songs). A full deck is ${d.need} cards; this library can make about ${fmt(d.cards_one)} with one card per artist, or ${fmt(d.cards_three)} with up to three.</p>
     <h3>Gaps in the tags</h3><div class="report"><table>
       ${gapRow('No genre', d.no_genre, d.usable, "Can't go on a deck that filters by genre (Goth, Hip-Hop). Decks that don't filter by genre still use them.")}
-      ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck (The 70s) unless MusicBrainz knows the year. The builder asks it when it can.")}
+      ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck unless MusicBrainz knows the year. The builder asks it when it can.")}
       ${gapRow('No MusicBrainz id', d.no_id, d.usable, 'Popularity is looked up by artist and title instead: slower, and it can miss songs. Tagging with MusicBrainz Picard or beets fixes it.')}
     </table></div>
     <h3>Popularity</h3><p>${popText(d.popularity || {})}</p>

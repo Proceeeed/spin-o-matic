@@ -16,7 +16,8 @@ class Version1(unittest.TestCase):
         r, problems, _ = check(any_genre=True, decade_cap=0.2, years=[1970, 1979], max_per_artist=2, min_listens=0, also=[['A', 'B']])
         self.assertEqual(problems, []); self.assertEqual(r['decade_cap'], 0.2)
     def test_shipped_recipes_are_valid(self):
-        for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'recipes', '*.json')):
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'recipes')
+        for f in glob.glob(os.path.join(here, '*.json')) + glob.glob(os.path.join(here, 'examples', '*.json')):
             r, problems, warnings = R.load(f)
             self.assertEqual((problems, warnings), ([], []), f)
     def test_v2_fields_need_schema_2(self):
