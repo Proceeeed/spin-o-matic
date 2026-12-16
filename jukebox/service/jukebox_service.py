@@ -39,7 +39,7 @@ JUKEBOX_VOLUME (0-100, default 100), JUKEBOX_TARGET_LUFS (loudness every song is
 data/loudness.json from tools/measure_loudness.py; a song with no measurement plays unchanged), JUKEBOX_LEAD_IN_MS (silence before a song that starts after an idle spell, default
 2000; wakes Bluetooth speakers so the first notes are not clipped. 0 turns it off).
 """
-import hashlib, json, math, os, random, socket, subprocess, sys, threading, time
+import hashlib, json, math, os, random, re, socket, subprocess, sys, threading, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +89,19 @@ SOCK = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'jukebox-mpv.sock
 
 def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def mpv_version():
+    """(major, minor) of the installed mpv, or None. mpv 0.38 added an index argument to loadfile that older versions reject."""
+    try:
+        m = re.search(r'mpv\D*(\d+)\.(\d+)', subprocess.run(['mpv', '--version'], capture_output=True, text=True, timeout=10).stdout)
+        return (int(m.group(1)), int(m.group(2))) if m else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+MPV_VERSION = mpv_version()
+LOADFILE_INDEX = MPV_VERSION is None or MPV_VERSION >= (0, 38)      # unknown: assume a current mpv
 
 
 class Mpv:
@@ -145,15 +158,19 @@ class Mpv:
         chain = ([f'adelay={lead_in_ms}:all=1'] if lead_in_ms else []) + ([f'volume={gain_db:.2f}dB'] if abs(gain_db) >= 0.1 else [])
         return {'af': 'lavfi=[' + ','.join(chain) + ']'} if chain else {}
 
+    def loadfile(self, path, flag, opts):
+        if LOADFILE_INDEX: self.cmd('loadfile', path, flag, -1, opts)
+        else: self.cmd('loadfile', path, flag, opts)       # mpv before 0.38: no index argument
+
     def play(self, path, lead_in_ms=0, gain_db=0.0):
         self.elapsed = 0.0
-        self.cmd('loadfile', path, 'replace', -1, self._opts(lead_in_ms, gain_db))
+        self.loadfile(path, 'replace', self._opts(lead_in_ms, gain_db))
         self.cmd('set_property', 'pause', False)
 
     def queue_next(self, path, gain_db=0.0):
         """Keep exactly one song waiting behind the current one, so mpv moves on to it with no gap."""
         self.cmd('playlist-clear')                       # clears everything except the song now playing
-        self.cmd('loadfile', path, 'append', -1, self._opts(0, gain_db))
+        self.loadfile(path, 'append', self._opts(0, gain_db))
 
     def clear_next(self): self.cmd('playlist-clear')
 

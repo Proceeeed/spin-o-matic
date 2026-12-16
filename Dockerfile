@@ -2,9 +2,9 @@
 # Run it with docker-compose.yml (it mounts your music, Navidrome's database and the sound server).
 FROM python:3.12-slim-bookworm
 
-# mpv plays the songs (PipeWire and PulseAudio output included); ffmpeg measures loudness; curl makes the lookups. The jukebox itself is plain Python.
+# mpv plays the songs (PipeWire and PulseAudio output included; the pipewire package brings the client settings mpv needs to reach the host's PipeWire); ffmpeg measures loudness; curl makes the lookups. The jukebox itself is plain Python.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends mpv ffmpeg curl ca-certificates \
+ && apt-get install -y --no-install-recommends mpv ffmpeg curl ca-certificates pipewire \
  && rm -rf /var/lib/apt/lists/*
 
 # Not root. The two folders below hold everything that is yours (decks, settings, keys); the compose file keeps them in volumes.

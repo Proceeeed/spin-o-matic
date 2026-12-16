@@ -13,21 +13,22 @@ Standard library only.
 import concurrent.futures as cf, glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import config
 JUKE = os.path.join(HERE, '..')
 REPO = os.path.join(JUKE, '..')
 OUT = os.path.join(JUKE, 'data', 'loudness.json')
 
 
 def music_path():
-    for line in open(os.path.join(REPO, '.env'), encoding='utf-8'):
-        if line.startswith('MUSIC_PATH='):
-            return line.split('=', 1)[1].strip().strip('"').strip("'")
-    sys.exit('MUSIC_PATH is not set in .env')
+    path = os.path.expanduser(config.env('MUSIC_PATH'))
+    if not path: sys.exit('MUSIC_PATH is not set (in the environment or in .env)')
+    return path
 
 
 def measure(full):
     r = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-nostats', '-i', full, '-vn', '-af',
-                        'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], capture_output=True, text=True)
+                        'ebur128=peak=true', '-f', 'null', '-'], capture_output=True, text=True)
     i = re.findall(r'\bI:\s+(-?[\d.]+|-inf)\s+LUFS', r.stderr)
     p = re.findall(r'\bPeak:\s+(-?[\d.]+|-inf)\s+dBFS', r.stderr)
     if r.returncode != 0 or not i or not p:
@@ -65,8 +66,11 @@ def main():
                 json.dump(done, open(OUT, 'w'), indent=0)
                 print(f'{n}/{len(todo)}  {int(time.time() - t0)}s  failed {len(failed)}', flush=True)
     json.dump(done, open(OUT, 'w'), indent=0)
-    for p in failed:
+    for p in failed[:10]:
         print('could not measure:', p)
+    if len(failed) > 10: print(f'... and {len(failed) - 10} more could not be measured')
+    if todo and len(failed) == len(todo):
+        sys.exit('ffmpeg could not measure any song. Check that ffmpeg is installed and can open your files; without this the songs play at their own volume.')
     v = [m['lufs'] for m in done.values() if m['lufs'] > -70]
     if v:
         v.sort(); print(f'loudness range over {len(v)} songs: quietest {v[0]:.1f}, median {v[len(v)//2]:.1f}, loudest {v[-1]:.1f} LUFS')
