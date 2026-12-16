@@ -141,7 +141,7 @@ class Host:
             if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']})."}
             self._start(rid, False, None, quick=quick, allow_missing=True)      # a first look matters more than a few songs without a file
             self.job['expect'] = ('A few minutes: it looks up the most listened-to artists first. The other decks can be built later.' if quick else
-                                  'A minute or two. Without a ListenBrainz token the songs are not ranked by popularity, so this first deck is rough. Add a token later and rebuild it.')
+                                  'A minute or two. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
         return 200, {'ok': True, 'job': self.status()[1]}
 
     def finish_setup(self):
@@ -224,6 +224,14 @@ class Host:
                     if recipe.get('schema') == 2: entry['recipe'] = recipe          # older recipes are rebuilt, not edited here
                 except (OSError, ValueError): pass
             out.append(entry)
+        have = {d['id'] for d in index['decks']}
+        for rid, path in sorted(config.recipes(JUKE).items(), key=lambda x: x[0]):        # recipes with no deck built yet: they can be built from here
+            if rid in have: continue
+            try:
+                with open(path, encoding='utf-8') as f: r = json.load(f)
+            except (OSError, ValueError): continue
+            out.append({'id': rid, 'name': r.get('name', rid), 'blurb': r.get('blurb', ''), 'loaded': False, 'built': False,
+                        'built_in': os.path.exists(os.path.join(JUKE, 'recipes', rid + '.json')), 'own': os.path.exists(os.path.join(config.personal_dir(), 'recipes', rid + '.json'))})
         return 200, {'ok': True, 'decks': out}
 
     # ---- building -----------------------------------------------------------------------------------------------------

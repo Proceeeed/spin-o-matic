@@ -2,88 +2,105 @@
 
 **A curated jukebox for the music you own.**
 
-A wall-box jukebox for the music you already own. Guests pick from a small, curated slice of your collection, on printed
-title strips on any screen with a web browser, by strip and code, with no search, no account and no setup. The computer plays them. Why it exists: [the manifesto](docs/MANIFESTO.md).
+Spin-O-Matic turns a small, curated slice of your music library into a wall-box jukebox on a screen. Guests pick a song by tapping a
+title strip or typing its code. There is no search box, no account, and nothing to install on their side. The computer next to your
+speakers plays it. Why it exists: [the manifesto](docs/MANIFESTO.md).
 
-This is an early release, made for people comfortable with a command line.
+It reads your music from [Navidrome](https://www.navidrome.org/) and plays it with `mpv`. Your music files are never changed.
+
+This is an early release. Setup happens mostly in a web page, but you start the service from a terminal, and it runs on Linux only for now
+(see [Where it is going](#where-it-is-going)).
 
 ## What you need
 - A Linux computer connected to speakers, with PipeWire
 - Python 3, `mpv`, `ffmpeg` and `curl`
-- [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music
-- Optional: a free [ListenBrainz](https://listenbrainz.org/) account, for its user token. It adds what the world listens to, so decks favor well-known songs.
-  Without it, decks rank songs by your own plays, ratings and what you own, and say so on the Library tab.
-- Enough music: each deck holds 480 songs, two per card on 240 cards, from a few hundred artists. Step 1 below tells you whether
-  your library is big enough, in plain words, before anything long runs.
+- [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music. Optional: Navidrome splits genre tags at slashes by
+  default, so "Hip Hop/Rap" becomes two genres. To keep such names whole, put `[Tags.genre]` and `Split = [";"]` in its `navidrome.toml`.
+- Optional: a free [ListenBrainz](https://listenbrainz.org/) account, for its user token. It adds what the world listens to, so decks favor
+  well-known songs. Without it, decks rank songs by your own plays, ratings and what you own, and the Library tab says so.
+- Enough music. A standard deck is 240 cards, 480 songs, from a few hundred artists. Smaller decks work too, down to 40 songs. The setup
+  page tells you in plain words whether your library is big enough, before anything long runs.
 
 ## Install
-```
-git clone https://github.com/Proceeeed/spin-o-matic.git ~/spin-o-matic
-cd ~/spin-o-matic
-cp .env.example .env                                   # then fill it in (see below)
+1. Get the code and start the service, so it also starts with the computer:
+   ```
+   git clone https://github.com/Proceeeed/spin-o-matic.git ~/spin-o-matic
+   mkdir -p ~/.config/systemd/user
+   ln -sf ~/spin-o-matic/jukebox/service/spin-o-matic.service ~/.config/systemd/user/
+   systemctl --user daemon-reload && systemctl --user enable --now spin-o-matic
+   loginctl enable-linger $USER
+   ```
+2. Open `http://<the computer's address>:8877` in a web browser on any screen that can reach the computer over your home network. With
+   nothing set up yet, the page leads to setup. It walks you through choosing a host PIN, giving the music folder and Navidrome's
+   `navidrome.db`, an optional ListenBrainz token, a plain-words look at your library, building a first deck, and starting the jukebox.
+   It writes the `.env` file for you. **Until the PIN is set, anyone on your network can reach the setup**, so do that first.
+3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
+**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token, the full build
+of all the included decks 51 minutes, and measuring volume about 15 more. Smaller libraries are quicker, and without a token there is
+nothing to look up. You do this once; later builds reuse what was looked up.
+
+**The screen.** Any screen with a web browser works: a tablet, laptop, monitor or TV. It is for landscape screens, from 4:3 (an iPad) to
+16:9. The jukebox draws a fixed-size stage and scales it to fit, with dark bars where the screen is a different shape, and on a very wide
+screen the bars hold a set of lights. Portrait screens, phones and very small windows get a "turn the screen sideways" notice. The screen only
+sends picks: the computer plays the music through its own speakers. If you run a firewall, allow port 8877 on your home network only.
+**There is no login on the jukebox page, so do not expose it to the internet.**
+
+### Without the browser setup
+Everything the setup page does can be done in a terminal. Copy `.env.example` to `.env`, fill it in (only `MUSIC_PATH`, the folder Navidrome
+reads, and `NAVIDROME_DB`, the path to its `navidrome.db`, are needed), then:
+```
 python3 -I jukebox/tools/check_library.py              # 1. can your library fill the decks? (a few seconds, no network)
 python3 -I jukebox/tools/build_decks.py --quick        # 2. optional: one first deck in minutes, to see it working
-python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (the slow step: the first run looks up every song)
+python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (the slow step with a token: it looks up every song)
 python3 -I jukebox/tools/map_tracks.py                 # 4. match each song to its file
-python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume (about 15 minutes for a large library)
+python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
 ```
-
-Only two settings in `.env` are needed: `MUSIC_PATH` (the folder Navidrome reads) and `NAVIDROME_DB` (the path to its `navidrome.db`).
-`LISTENBRAINZ_TOKEN` is optional, as above. The rest have working defaults.
-
-**How long it takes.** On a library of 29,000 songs the first-deck step took about 5 minutes, the full build 51 minutes, and the volume step
-is estimated at 15 minutes. Smaller libraries are quicker. You only do this once; later builds reuse what was looked up.
-
-Start it, and have it start with the computer:
-```
-mkdir -p ~/.config/systemd/user
-ln -sf ~/spin-o-matic/jukebox/service/spin-o-matic.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now spin-o-matic
-loginctl enable-linger $USER
-```
-Then open `http://<computer's address>:8877` in a web browser on any screen that can reach the computer over your home network: a tablet, laptop, monitor or TV. The jukebox is for landscape screens only, from 4:3 (an iPad) to 16:9. It draws a fixed-size stage and scales it to fit the screen, so it looks the same on a small tablet and a large monitor, with dark bars where the screen is a different shape. Portrait screens, phones and very small windows get a "turn the screen sideways" notice. It only sends picks; the computer plays the music through its own speakers. If there is a firewall, allow that port on your home network only.
-There is no login, so do not expose it to the internet.
 
 ## Using it
-- Tap a title to add it to the queue.
+- Tap a title to add it to the queue. Or use the keypad: press a letter to turn to that page, then a number to pick the song, such as C then 4
+  for C4. Each strip holds two songs, and its letter and numbers are printed on its rail.
 - Host codes, typed on the number keys: `111` chooses a deck (and links to the deck builder), `999` skips the song, and `86` followed by a tap on
   a title removes that song from the deck and loads another. After an 86 the screen asks whether to keep that song, or all of that artist's
   songs, off every deck from the next build on. Not answering means no. The Library tab of the builder lists what is blocked and lets it back in.
 
-## First run
-With no music folder or decks set up yet, the jukebox starts in setup mode, and any page you open leads to `builder.html`. It walks through:
-choosing a host PIN, giving the music folder and Navidrome's `navidrome.db` (and, optionally, a ListenBrainz token), a plain-words look
-at your library, and building a first deck. Then it starts the jukebox. Until the PIN is set, anyone on your network can reach the setup.
-The Library tab of the same page shows the same check later: how many songs lack a genre, year or MusicBrainz id and what each gap costs,
-whose stars and ratings to use, and the one rule that keeps songs off the regular decks: Christmas and holiday songs. That rule is a setting
-(`skip_genres` in `personal/settings.json`, or the box on the Library tab); the Holiday deck uses those songs either way.
+## What decks leave out
+The Library tab of the builder page (`builder.html`, behind the host PIN) shows all of this for your library.
+- **Not music:** podcasts, video, and genres such as spoken word and sound effects.
+- **Christmas and holiday songs:** kept off the regular decks, and the Holiday deck uses them. A setting (`skip_genres`) and a box on the Library tab.
+- **Blocked songs and artists:** see 86 above.
+- **Songs with no genre or year tag:** only when a deck filters by that tag. The preview says how many were left out and why.
 
-Standard decks follow your library's own genres, not a fixed list: each genre gets a share of the cards by how much of it you have (a small
-genre still gets a place, and none takes more than about 15% of a deck). Only genres that are not music, such as spoken word and sound effects,
-are kept off. The Library tab shows the genres in use. An older fixed list of eleven families is still available as `"genre_mode": "families"`.
+Standard decks follow your library's own genres, not a fixed list. Each genre gets a share of the cards by how much of it you have, so a
+small genre still has a place and none takes more than about 15% of a deck. Songs must also be well known enough to be an A-side: in the top
+40% of your library's songs that have popularity data. Without any popularity data, songs rank by your stars, ratings and plays instead.
+The older fixed list of eleven genre families and fixed listen counts remain available as the `genre_mode` and `popularity_floors` settings
+(see `jukebox/tools/config.py`).
 
 ## Building your own decks
-Open `builder.html` on the jukebox (or press `111` and tap "Build or change decks"). It asks for the host PIN, which you set as
-`"host_pin"` in `jukebox/personal/settings.json`; with no PIN set the builder stays off. Pick where the songs come from (the whole library,
-playlists, starred or rated songs), narrow them down, choose how the best are picked, choose the size, look at a preview of the strips,
-then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread.
+Open `builder.html` on the jukebox, or press `111` and tap "Build or change decks". It asks for the host PIN, which setup asked you to choose
+(it is `"host_pin"` in `jukebox/personal/settings.json`; with no PIN the builder stays off). Pick where the songs come from (the whole
+library, playlists, starred or rated songs), narrow them down by years, genre or artist, choose how the best are picked, choose the size, look
+at a preview of the strips, then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread. If
+the songs you ask for are too few, the builder asks what to do: add other playlists, fill with random or similar songs, or make a smaller deck.
 The page has no encryption of its own, so keep the jukebox on your home network.
 
-## Decks
-Four decks are included: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in
-`jukebox/recipes/`. Put your own in `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and
-`jukebox/tools/config.py` for other personal settings. To rebuild one deck: `python3 -I jukebox/tools/refresh_deck.py <deck-id> --lookup`.
+## The included decks
+Four decks come with it: Something for Everyone, Holiday and Cheer, The 70s and The 80s. Each is a short recipe in `jukebox/recipes/`. Put your
+own in `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and `jukebox/tools/config.py` for the personal settings.
+To rebuild a deck: the Rebuild button on the Decks tab, or `python3 -I jukebox/tools/refresh_deck.py <deck-id> --lookup`.
 
-Your music files are never changed. The jukebox sends artist and song identifiers or names to ListenBrainz and MusicBrainz to look
-up popularity and release years.
+## What it sends out
+Building decks sends artist and song names or MusicBrainz identifiers to MusicBrainz and, if you gave a token, to ListenBrainz, to look up
+popularity and release years. Nothing else leaves your computer. Your music files are never changed or uploaded.
 
 ## Where it is going
-This release needs a command line and Linux. The aim is a setup that runs from a browser page, without the command line, and works on
-more than Linux: a container image, a browser-based first-run setup that checks your library and builds the decks, and a way to play the
-music on the screen's own device.
+This release needs Linux and a terminal to start. The aim is a setup that works on more than Linux and needs no command line: a container
+image, and a way to play the music on the screen's own device.
 
 ## License
 - **Code:** Copyright (C) 2026 Proceeeed. [GNU GPL version 3](LICENSE) or, at your option, any later version. It comes with no warranty.
-- **Design** (title strips, icons, colors and layout styling, in `jukebox/prototype/design/`):
+- **Design** (the logo, title strips, icons, colors and layout styling, in `jukebox/prototype/design/`):
   [CC BY-NC-ND 4.0](jukebox/prototype/design/README.md).
+
+Spin-O-Matic is an independent project, not affiliated with or endorsed by Navidrome, MusicBrainz, ListenBrainz or any jukebox maker.

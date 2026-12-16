@@ -60,13 +60,13 @@ async function showDecks() {
   if (status !== 200) { $('decksView').innerHTML = `<p class="note">${esc(data.msg || 'Could not read the decks.')}</p>`; return; }
   decks = data.decks;
   $('decksView').innerHTML = decks.map((d) => `<div class="deck">
-    <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
+    <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.built === false ? '<span class="tag">NOT BUILT YET</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
       <div class="bl">${esc(d.blurb)}${d.cards ? ` · ${d.cards} cards, ${d.cards / 5} letters` : ''}</div></div>
     <div class="acts">
-      ${d.loaded ? '' : `<button class="btn small" data-act="load" data-id="${esc(d.id)}">Load now</button>`}
+      ${d.loaded || d.built === false ? '' : `<button class="btn small" data-act="load" data-id="${esc(d.id)}">Load now</button>`}
       ${d.recipe ? `<button class="btn small" data-act="edit" data-id="${esc(d.id)}">Edit</button>` : ''}
-      <button class="btn small" data-act="rebuild" data-id="${esc(d.id)}">Rebuild</button>
-      <button class="btn small warn" data-act="delete" data-id="${esc(d.id)}" ${d.loaded ? 'disabled title="Load another deck first"' : ''}>Delete</button>
+      <button class="btn small${d.built === false ? ' go' : ''}" data-act="rebuild" data-id="${esc(d.id)}">${d.built === false ? 'Build' : 'Rebuild'}</button>
+      ${d.built === false ? '' : `<button class="btn small warn" data-act="delete" data-id="${esc(d.id)}" ${d.loaded ? 'disabled title="Load another deck first"' : ''}>Delete</button>`}
     </div></div>`).join('') + '<p class="msg" id="decksMsg" role="status"></p>';
 }
 let sureTimer;
