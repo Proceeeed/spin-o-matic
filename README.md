@@ -11,7 +11,8 @@ This is an early release, made for people comfortable with a command line.
 - A Linux computer connected to speakers, with PipeWire
 - Python 3, `mpv`, `ffmpeg` and `curl`
 - [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music
-- A free [ListenBrainz](https://listenbrainz.org/) account, for its user token (song popularity)
+- Optional: a free [ListenBrainz](https://listenbrainz.org/) account, for its user token. It adds what the world listens to, so decks favor well-known songs.
+  Without it, decks rank songs by your own plays, ratings and what you own, and say so on the Library tab.
 - Enough music: each deck holds 480 songs, two per card on 240 cards, from a few hundred artists. Step 1 below tells you whether
   your library is big enough, in plain words, before anything long runs.
 
@@ -28,8 +29,8 @@ python3 -I jukebox/tools/map_tracks.py                 # 4. match each song to i
 python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume (about 15 minutes for a large library)
 ```
 
-Only three settings in `.env` are needed: `MUSIC_PATH` (the folder Navidrome reads), `NAVIDROME_DB` (the path to its `navidrome.db`) and
-`LISTENBRAINZ_TOKEN`. The rest have working defaults.
+Only two settings in `.env` are needed: `MUSIC_PATH` (the folder Navidrome reads) and `NAVIDROME_DB` (the path to its `navidrome.db`).
+`LISTENBRAINZ_TOKEN` is optional, as above. The rest have working defaults.
 
 **How long it takes.** On a library of 29,000 songs the first-deck step took about 5 minutes, the full build 51 minutes, and the volume step
 is estimated at 15 minutes. Smaller libraries are quicker. You only do this once; later builds reuse what was looked up.

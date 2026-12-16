@@ -172,6 +172,10 @@ function stepSource() {
     ${opt('srcType', 'starred', m.srcType === 'starred', 'Starred songs', `${fmt(st)} starred${st ? '' : ': none yet for this account'}.`, '', st === 0)}
     ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}`;
 }
+const popText = (p) => !p.mode ? '' :
+  p.mode === 'none' ? 'No popularity data yet, so standard decks rank songs by what this library knows: your stars, ratings and plays, how much of each artist you own, and a song\'s place on its album. A free ListenBrainz token, with a rebuild, adds what the world listens to.'
+  : p.mode === 'fixed' ? `Standard decks use fixed popularity floors: ${fmt(p.a_side)} listens for a song to be an A-side, ${fmt(p.second_card)} for a second or third card by one artist (the "popularity_floors" setting). ${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data.`
+  : `${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data. Standard decks take an A-side from the top 40% of them (${fmt(p.a_side)} listens or more in this library) and a second or third card by one artist from the top 15% (${fmt(p.second_card)}). Songs with no data are ranked by your own plays and ratings and are not turned away.`;
 /* 2. Filters */
 const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);
 function genrePicker() {
@@ -200,7 +204,7 @@ function stepFilters() {
 function stepRanking() {
   const haveStars = sources.starred + ratedAtLeast(1) > 0, account = sources.account ? ` (account: ${esc(sources.account)})` : '';
   return `<h2>How should the best songs be chosen?</h2>
-    ${opt('rank', 'popularity', m.rank === 'popularity', 'Most popular', 'What the world listens to (ListenBrainz). Songs nobody has looked up are left out.')}
+    ${opt('rank', 'popularity', m.rank === 'popularity', 'Most popular', 'What the world listens to (ListenBrainz), where the library has it. Songs without it rank by your own plays, ratings and what you own.')}
     ${opt('rank', 'stars', m.rank === 'stars', 'My stars and ratings', `Starred first, then rated, then played${account}.`, '', !haveStars)}
     ${opt('rank', 'plays', m.rank === 'plays', 'Most played', `The songs you play the most${account}.`, '', !sources.played)}
     ${opt('rank', 'random', m.rank === 'random', 'A random draw', 'Any songs from the source, drawn by chance.')}
@@ -398,6 +402,7 @@ function healthHtml(d) {
       ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck (The 70s) unless MusicBrainz knows the year. The builder asks it when it can.")}
       ${gapRow('No MusicBrainz id', d.no_id, d.usable, 'Popularity is looked up by artist and title instead: slower, and it can miss songs. Tagging with MusicBrainz Picard or beets fixes it.')}
     </table></div>
+    <h3>Popularity</h3><p>${popText(d.popularity || {})}</p>
     <h3>Genres</h3><p>${d.genre_mode === 'library'
       ? `Standard decks follow your library's own genres: ${fmt(d.genres_used || 0)} of them, shared out by size so a small genre still gets a place and none takes more than about 15% of a deck. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.`
       : 'This install uses the older fixed list of eleven genre families (the "genre_mode" setting). Songs whose genre fits none of them are left out of standard decks.'}
@@ -460,7 +465,7 @@ async function renderSetup() {
       ${i.ffmpeg ? '' : '<div class="note">ffmpeg is not installed, so the loudness of songs cannot be measured. Songs will still play.</div>'}
       <div class="row"><label>Music folder</label><input type="text" id="smusic" placeholder="/home/you/Music" style="flex:1;min-width:300px"></div>
       <div class="row"><label>Navidrome database</label><input type="text" id="sdb" placeholder="/path/to/navidrome/data/navidrome.db" style="flex:1;min-width:300px"></div>
-      <div class="row"><label>ListenBrainz token</label><input type="password" id="stok" autocomplete="off" placeholder="optional, but needed to rank songs by popularity" style="flex:1;min-width:300px"></div>
+      <div class="row"><label>ListenBrainz token</label><input type="password" id="stok" autocomplete="off" placeholder="optional: adds what the world listens to" style="flex:1;min-width:300px"></div>
       <small style="color:var(--dim)">Both paths are on the computer that runs the jukebox. A free ListenBrainz token is at listenbrainz.org under Settings. It stays on this computer, in <code>.env</code>.</small>
       <p><button class="btn go" id="ssave">Check and save</button></p><p class="msg" id="sm" role="status"></p>`);
     $('ssave').addEventListener('click', async () => {
@@ -478,7 +483,7 @@ async function renderSetup() {
     $('scont').onclick = () => { ss = i.decks ? 'done' : 'deck'; renderSetup(); };
   } else if (ss === 'deck') {
     setupShell(`<h2>Your first deck</h2><p>This builds one deck so there is something to see${i.token_set ? ', ranked by what people listen to' : ''}. You can build more, or your own, afterwards.</p>
-      ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so songs cannot be ranked by popularity yet. The deck will be rough; add a token later and rebuild it.</div>'}
+      ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so this deck ranks songs by what the library knows: your stars, ratings and plays, and how much of each artist you own. Add a token later and rebuild to bring in what the world listens to.</div>'}
       <p><button class="btn go" id="sbuild">Build it</button></p><p class="msg" id="sm" role="status"></p><div id="sprog"></div>`);
     $('sbuild').onclick = async () => {
       $('sbuild').disabled = true;

@@ -6,6 +6,7 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
                             {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
                             {"skip_genres": "christmas|holiday"}  genres kept off decks that do not ask for them; "" keeps none off
                             {"genre_mode": "library"}   "library" (default): standard decks follow the library's own genres; "families": the older fixed list of eleven
+                            {"popularity_floors": [25000, 150000]}  fixed listen counts for an A-side and for a 2nd/3rd card by one artist; default: percentiles of the library's own songs
                             {"not_music_genres": "spoken|sound effect|..."}  genres that are not music, kept off standard decks in library mode
                             {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/genres.json      {"families": {name: regex}}    replaces the pattern of a genre family, for your own genre names
@@ -58,6 +59,12 @@ def genre_mode():
     'families': the older fixed list of eleven genre families, with the card quotas written for one particular library."""
     v = personal('settings.json', {}).get('genre_mode', 'library')
     return v if v in ('library', 'families') else 'library'
+
+def popularity_floors():
+    """None (the default: the floors are percentiles of the library's own songs) or (a_side, second_card) fixed listen counts."""
+    v = personal('settings.json', {}).get('popularity_floors')
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in v): return (int(v[0]), int(v[1]))
+    return None
 
 def not_music_genres():
     """A regex for genres that are not music (spoken word, sound effects, ring tones ...): kept off standard decks in library mode."""

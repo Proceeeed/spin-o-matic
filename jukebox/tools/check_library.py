@@ -57,7 +57,7 @@ def main():
     verdict = 'plenty' if cards1 >= 2 * B.TOTAL else 'enough' if cards1 >= B.TOTAL else 'tight' if cards3 >= B.TOTAL else 'small'
     if as_json:
         real.write(json.dumps({'ok': True, 'songs': len(T), 'usable': len(usable), 'artists': len(artists), 'artists_two': two, 'no_genre': no_genre,
-            'no_year': len(usable) - years, 'genre_mode': J.GENRE_MODE, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
+            'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genre_mode': J.GENRE_MODE, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
             'account': uname, 'accounts': [u[1] for u in J.navidrome_users(db)], 'starred': starred, 'rated': rated, 'played': played,
             'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES))}))
         return

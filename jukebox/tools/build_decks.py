@@ -46,7 +46,8 @@ def put_json(path, obj, **kw):
     os.replace(tmp, path)
 BASE = list('ABCDEFGHJKLMNPQRSTUVWXYZ')                     # A-Z without I and O
 LETTERS = BASE + [L + L for L in BASE]                    # then AA, BB ... ZZ: 48 columns of 5 cards = 480 songs
-TOTAL, MIN_LISTENS, EXTRA_MIN, GAP = len(LETTERS) * 5, 25_000, 150_000, 8     # cards, A-side floor, floor for a 2nd/3rd card by one artist, same-artist spacing
+TOTAL, GAP = len(LETTERS) * 5, 8                                # cards, same-artist spacing
+MIN_LISTENS, EXTRA_MIN, POP_MODE, POP_INFO = 25_000, 150_000, 'fixed', {}      # A-side floor, floor for a 2nd/3rd card by one artist; set by load() from the library itself
 DB = None                                                    # the library file, set by load()
 EXTRA = {}                                                   # what the last deck wants saved in its file (the seed)
 NEVER = set()                                                # artist keys to block from every deck
@@ -63,6 +64,7 @@ def load(library):
     T, _, _, ok = J.load_library(library)
     FAM_NAMES = J.artist_names(T, ok)
     POP = J.cache()['artists']
+    _depth.clear(); set_floors()
 
 # Songs 86'd on the iPad (tools/eighty_six.py): {deck id: [[artist, title], ...]}. They stay out of that deck through rebuilds.
 BANNED_FILE = os.path.join(ROOT, 'data', '86.json')
@@ -87,7 +89,40 @@ def listens(t):
     if not info: return 0
     n = J.norm(t['Name'])
     return max((l for title, l, _ in info['recs'] if title == n), default=0)
-def score(tid, t): return 2.0 * math.log10(1 + listens(t))
+
+def set_floors():
+    """The popularity floors. By default they are percentiles of the library's own songs that have popularity data: an A-side must be in the
+    top 40%, a second or third card by one artist in the top 15%. With under 5% of songs having data there is nothing to measure, so no
+    floor applies and songs rank by the library's own signals. A "popularity_floors" setting fixes the two numbers instead."""
+    global MIN_LISTENS, EXTRA_MIN, POP_MODE, POP_INFO
+    music = [t for i, t in T.items() if ok(i, t)]
+    vals = sorted(v for v in (listens(t) for t in music) if v > 0)
+    fixed = J.config.popularity_floors()
+    if fixed: MIN_LISTENS, EXTRA_MIN, POP_MODE = fixed[0], fixed[1], 'fixed'
+    elif len(vals) < 0.05 * max(1, len(music)): MIN_LISTENS = EXTRA_MIN = 0; POP_MODE = 'none'
+    else: MIN_LISTENS, EXTRA_MIN, POP_MODE = vals[int(.60 * (len(vals) - 1))], vals[int(.85 * (len(vals) - 1))], 'percentile'
+    POP_INFO = {'mode': POP_MODE, 'songs': len(music), 'with_data': len(vals), 'a_side': MIN_LISTENS, 'second_card': EXTRA_MIN,
+                'median': vals[len(vals) // 2] if vals else 0}
+
+_depth = {}
+def own_signal(t):
+    """A song's standing from what the library itself knows: stars, ratings, plays, how much of the artist is owned, a high place on its album."""
+    if not _depth:
+        for i, x in T.items():
+            if ok(i, x): _depth[J.artist_key(x)] = _depth.get(J.artist_key(x), 0) + 1
+    s = (3.0 if t.get('Starred') else 0) + 0.6 * t.get('Rating', 0) + min(2.5, 0.5 * math.log2(1 + t.get('Plays', 0)))
+    s += min(1.5, 0.25 * math.log2(1 + _depth.get(J.artist_key(t), 0))) + (0.4 if t.get('Track') and t['Track'] <= 3 else 0)
+    return s if POP_MODE == 'none' else min(s, 4.0)               # beside real popularity data a guess never outranks a known hit
+
+def score(tid, t):
+    L = listens(t)
+    if L > 0 or POP_MODE == 'fixed': return 2.0 * math.log10(1 + L)
+    return own_signal(t)
+
+def below(t, floor):
+    """Is this song under a popularity floor? A song with no popularity data cannot be measured, so it passes (unless the floors are fixed numbers)."""
+    L = listens(t)
+    return L < floor if POP_MODE == 'fixed' else 0 < L < floor
 
 def clean(s):
     # drop version noise from titles: (Remastered 2002), (single version), (12" version) ...
@@ -136,7 +171,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
                 no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
         elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'a genre that is not music (spoken word, sound effects)' if J.GENRE_MODE == 'library' else 'genre in no family'); continue
         if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
-        if r.get('min_listens', MIN_LISTENS) > 0 and not listens(t) > 0:
+        if r.get('min_listens', MIN_LISTENS) > 0 and POP_MODE == 'fixed' and not listens(t) > 0:
             no('no popularity found (no MusicBrainz id)' if not (t.get('ArtistMbid') or t.get('Recording')) else 'no popularity found'); continue
         out.append((tid, t))
     return out
@@ -190,7 +225,7 @@ def make_cards(songs, r):
         made = 0
         while made < max_cards and len(uniq) >= 2:
             (ta, A) = uniq[0]
-            if listens(A) < (EXTRA_MIN if made and floor else floor): break
+            if below(A, EXTRA_MIN if made and floor else floor): break
             rest = [x for x in uniq[1:] if x[1].get('Album') != A.get('Album')] or uniq[1:]
             (tb, B) = rest[0]
             uniq = [x for x in uniq if x[0] not in (ta, tb)]
@@ -568,8 +603,10 @@ def preview(path):
 
 def main():
     if PREVIEW: return preview(PREVIEW)
+    global LOOKUP
     if LOOKUP and not J.token():
-        sys.exit('LISTENBRAINZ_TOKEN is not set in .env. Popularity lookups need it (free: listenbrainz.org, Settings).')
+        print('note: no ListenBrainz token, so no new popularity lookups; songs rank by popularity already looked up, then by your own plays, ratings and what you own.')
+        LOOKUP = False
     load(args[0] if args else J.NAVIDROME_DB)
     if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
     recipes, trouble = [], []

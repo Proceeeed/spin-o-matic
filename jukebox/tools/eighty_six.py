@@ -59,7 +59,7 @@ def same_artist(d, record, side, on_deck):
         for tid, t in sorted(songs, key=lambda x: (B.score(*x), not J.BAD.search(x[1]['Name'])), reverse=True):
             year = None
             if side == 'A':                                  # an A-side has the listening floor and sets the strip's year
-                if B.listens(t) < r.get('min_listens', B.MIN_LISTENS):
+                if B.below(t, r.get('min_listens', B.MIN_LISTENS)):
                     continue
                 year = B.year_of({'A': t})
                 if not fits_years(r, year):

@@ -54,4 +54,29 @@ class Report(unittest.TestCase):
         self.assertEqual(why['no popularity found (no MusicBrainz id)'], 2)
         self.assertEqual(why['no popularity found'], 6)
 
+class Popularity(unittest.TestCase):
+    def setUp(self):
+        self.keep = (B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN, J.config.popularity_floors)
+        B.ok = lambda tid, t, allow=None: True
+        B.T = {str(i): {'Name': f'S{i}', 'Artist': f'A{i % 7}', 'Album': 'x', 'L': 1000 * i, 'Plays': i % 4, 'Rating': 5 if i == 3 else 0} for i in range(1, 101)}
+        B.listens = lambda t: t['L']; B._depth.clear()
+        J.config.popularity_floors = lambda: None
+    def tearDown(self):
+        B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN, J.config.popularity_floors = self.keep; B._depth.clear()
+    def test_floors_are_percentiles_of_the_librarys_own_songs(self):
+        B.set_floors()
+        self.assertEqual(B.POP_MODE, 'percentile')
+        self.assertEqual((B.MIN_LISTENS, B.EXTRA_MIN), (60000, 85000))          # the 60th and 85th of 1000..100000
+    def test_no_data_means_no_floor_and_own_signals_rank(self):
+        B.listens = lambda t: 0; B.set_floors()
+        self.assertEqual((B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN), ('none', 0, 0))
+        self.assertGreater(B.score('3', B.T['3']), B.score('1', B.T['1']))       # the rated song outranks the unrated one
+        self.assertFalse(B.below(B.T['1'], 99999))
+    def test_a_song_without_data_is_not_turned_away_by_a_percentile_floor(self):
+        B.set_floors(); B.T['9']['L'] = 0
+        self.assertFalse(B.below(B.T['9'], 60000)); self.assertTrue(B.below(B.T['5'], 60000))
+    def test_fixed_floors_come_from_the_setting(self):
+        J.config.popularity_floors = lambda: (25000, 150000); B.set_floors()
+        self.assertEqual((B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN), ('fixed', 25000, 150000))
+
 if __name__ == '__main__': unittest.main()
