@@ -96,6 +96,7 @@ def write(path, text):
 
 def eighty_six(juke, deck_id, code, expect, xml, db):
     B.BANNED_FILE = os.path.join(juke, 'data', '86.json')
+    B.BLOCK_FILE = os.path.join(juke, 'data', 'blocked.json')
     d = Deck(juke, deck_id, db)
     letter = code.rstrip('0123456789')
     number = int(code[len(letter):])
@@ -159,7 +160,7 @@ def eighty_six(juke, deck_id, code, expect, xml, db):
     write(d.deck_file, text)
     J.save_cache()
     new = ' and '.join(f"{t['title']}" for t in added)
-    return {'ok': True, 'changed': changed, 'msg': f"86'd {title}. Now on: {new}" + ('' if len(added) == 1 else f" ({added[0]['artist']})")}
+    return {'ok': True, 'changed': changed, 'removed': {'artist': artist, 'title': title}, 'msg': f"86'd {title}. Now on: {new}" + ('' if len(added) == 1 else f" ({added[0]['artist']})")}
 
 
 def main():

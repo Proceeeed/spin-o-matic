@@ -243,6 +243,11 @@ body {
   font: 700 17px/1.3 var(--font-strip); }
 #eighty small { display: block; font-size: 12px; opacity: .8; }
 #eighty[hidden] { display: none; }
+/* after an 86: keep the song or the artist off every deck? */
+#blockAsk { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 12px); transform: translateX(-50%); z-index: 56; display: flex; align-items: center; gap: 10px;
+  width: max-content; max-width: 94%; padding: 10px 14px; border: 2px solid #ffd98a; border-radius: 10px; background: #1c1713; color: #fff; font: 700 16px/1.3 var(--font-strip); }
+#blockAsk small { display: block; font-size: 12px; opacity: .8; max-width: 38ch; }
+#blockAsk[hidden] { display: none; }
 
 /* ---------- Wide landscape: the now-playing line spans columns 2-5 of six (the middle two-thirds), so NOW PLAYING starts mid-way across the left page's first card and UP NEXT ends mid-way across the right page's last.
    Columns 1 and 6 are ribbed chrome, like the rolled edge of a diner table; the black display is set into them with rounded, bevelled ends. ---------- */

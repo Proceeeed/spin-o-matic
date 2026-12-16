@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 sys.path.insert(0, TOOLS)
-import config, recipe as R
+import config, recipe as R, blocklist
 
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -155,6 +155,16 @@ class Host:
     def health(self):
         out, err = run_tool([os.path.join(TOOLS, 'check_library.py'), '--json'], timeout=300)
         return (200, out) if out else (500, {'ok': False, 'problems': ['Could not read the library.', err]})
+
+    def blocked(self):
+        return 200, {'ok': True, **blocklist.load()}
+
+    def unblock(self, kind, artist, title=None):
+        """Let a blocked song or artist back in: it can go on decks again the next time they are built."""
+        if kind not in ('song', 'artist') or not isinstance(artist, str) or (kind == 'song' and not isinstance(title, str)):
+            return 400, {'ok': False, 'msg': 'Nothing to let back in.'}
+        done = blocklist.remove(kind, artist, title)
+        return 200, {'ok': True, 'msg': 'Let back in. It can go on decks the next time they are built.' if done else 'That was not blocked.', **blocklist.load()}
 
     def set_skip(self, keep_off):
         """Keep Christmas and holiday songs off the regular decks (the default), or let them on every deck."""

@@ -457,8 +457,20 @@ function remove86(code) {
   if (!song) { toast('No such selection'); return; }
   if (!live) { toast('86 needs the jukebox service'); return; }
   toast(`86: ${song.title} - finding another...`, 20000);
-  api('86', { code, deck: deckId, title: song.title }).then((r) => { toast(r.msg, 4000); applyState(r.state); }).catch(() => toast('The jukebox is not answering'));
+  api('86', { code, deck: deckId, title: song.title }).then((r) => { toast(r.msg, 4000); applyState(r.state); if (r.ok) askBlock(song); }).catch(() => toast('The jukebox is not answering'));
 }
+/* After an 86, offer to keep the song or its artist off every deck from the next build on. Closes itself after 15 s: not answering means no. */
+let blockTimer;
+function askBlock(song) {
+  $('blockWhat').textContent = `${song.title} by ${song.artist}`;
+  $('blockArtist').textContent = 'ALL BY ' + String(song.artist).toUpperCase().slice(0, 18);
+  $('blockAsk').hidden = false; clearTimeout(blockTimer); blockTimer = setTimeout(() => { $('blockAsk').hidden = true; }, 15000);
+}
+$('blockAsk').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('blockAsk').hidden = true; clearTimeout(blockTimer);
+  if (b.dataset.kind) api('block', { kind: b.dataset.kind }).then((r) => toast(r.msg, 4000)).catch(() => toast('The jukebox is not answering'));
+});
 $('eighty').addEventListener('click', () => set86(false));
 
 /* Paused for more than 5 minutes = the party has wandered off: random play stops.

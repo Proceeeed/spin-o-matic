@@ -44,7 +44,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import host_api
+import host_api, blocklist
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 WEB = os.path.join(JUKE, 'prototype')
@@ -170,6 +170,7 @@ class Jukebox:
         self.queue, self.now, self.paused, self.party = [], None, False, False
         self.preload = None                               # the song waiting in mpv behind the current one
         self.eighty = threading.Lock()                    # one 86 at a time
+        self.last86 = None                                # the song just 86'd: the only one the block question may be about
         self.recent, self.last_pick, self.last_end, self.pause_timer = [], 0.0, 0.0, None
         self._load_deck(self.deck_id)
         self._restore()
@@ -409,7 +410,17 @@ class Jukebox:
             self.recent = [x for x in self.recent if not (x[0] == deck_id and x[1] in changed)]
             self.refresh_preload(force=True); self._persist()
             log('86', deck_id, code, res['msg'])
+            self.last86 = {**res.get('removed', {}), 'at': time.time()}
         return True, res['msg']
+
+    def block(self, kind):
+        """After an 86, the host may keep that song, or its artist, off every deck from now on (from the next build). Only for the song just 86'd."""
+        last = self.last86
+        if not last or time.time() - last['at'] > 300 or kind not in ('song', 'artist'): return False, 'Nothing to block'
+        new = blocklist.add(kind, last['artist'], last['title'] if kind == 'song' else None)
+        what = last['title'] if kind == 'song' else last['artist']
+        log('block', kind, what)
+        return True, f"{what} is kept off every deck from the next build" if new else f"{what} was already blocked"
 
     def toggle_pause(self):
         with self.lock:
@@ -498,6 +509,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/sources': code, obj = HOST.sources()
             elif p == '/api/host/status': code, obj = HOST.status()
             elif p == '/api/host/decks': code, obj = HOST.decks()
+            elif p == '/api/host/blocked': code, obj = HOST.blocked()
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if self.path.startswith('/api/'): return self.send_error(404)
@@ -521,6 +533,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/build': code, obj = HOST.build(body.get('recipe'), bool(body.get('lookup')))
             elif p == '/api/host/rebuild': code, obj = HOST.rebuild(body.get('id'), bool(body.get('lookup')))
             elif p == '/api/host/delete': code, obj = HOST.delete(body.get('id'))
+            elif p == '/api/host/unblock': code, obj = HOST.unblock(body.get('kind'), body.get('artist'), body.get('title'))
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if JB is None: return self.send_json({'ok': False, 'msg': 'The jukebox is not set up yet.'}, 503)
@@ -528,6 +541,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == '/api/skip': ok, msg = JB.skip()
         elif p == '/api/pause': ok, msg = JB.toggle_pause()
         elif p == '/api/86': ok, msg = JB.eighty_six(str(body.get('code', '')).upper(), str(body.get('deck', '')), str(body.get('title', '')))
+        elif p == '/api/block': ok, msg = JB.block(str(body.get('kind', '')))
         elif p == '/api/deck': ok, msg = JB.set_deck(str(body.get('id', '')))
         else: return self.send_error(404)
         self.send_json({'ok': ok, 'msg': msg, 'state': JB.state()})

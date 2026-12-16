@@ -47,9 +47,9 @@ There is no login, so do not expose it to the internet.
 
 ## Using it
 - Tap a title to add it to the queue.
-- Host codes, typed on the number keys: `111` chooses a deck, `999` skips the song, and `86` followed by a tap on a title removes
-  that song from the deck and loads another. (A screen for building and rebuilding decks is planned; today decks are built from the
-  command line.)
+- Host codes, typed on the number keys: `111` chooses a deck (and links to the deck builder), `999` skips the song, and `86` followed by a tap on
+  a title removes that song from the deck and loads another. After an 86 the screen asks whether to keep that song, or all of that artist's
+  songs, off every deck from the next build on. Not answering means no. The Library tab of the builder lists what is blocked and lets it back in.
 
 ## First run
 With no music folder or decks set up yet, the jukebox starts in setup mode, and any page you open leads to `builder.html`. It walks through:

@@ -429,7 +429,20 @@ async function showLibrary() {
   const box = $('libraryView'); box.innerHTML = '<p>Reading the library… this takes a few seconds.</p>';
   const { status, data } = await host('health');
   if (status !== 200 || !data.ok) { box.innerHTML = `<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p>`; return; }
-  box.innerHTML = `<h2>The library</h2>${healthHtml(data)}`; wireAccount(box);
+  box.innerHTML = `<h2>The library</h2>${healthHtml(data)}<h3>Blocked from every deck</h3><div id="blockedBox"><small style="color:var(--dim)">Loading…</small></div>`; wireAccount(box);
+  showBlocked(box);
+}
+/* Songs and artists someone 86'd and chose to keep off every deck. They come back the next time decks are built. */
+async function showBlocked(box, got) {
+  const { data } = got || await host('blocked'), el = box.querySelector('#blockedBox'); if (!el) return;
+  const rows = [...(data.artists || []).map((a) => ['artist', a, null, `All songs by ${a}`]), ...(data.songs || []).map(([a, t]) => ['song', a, t, `${t} by ${a}`])];
+  el.innerHTML = rows.length
+    ? rows.map(([k, a, t, label], i) => `<div class="row"><span style="flex:1">${esc(label)}</span><button class="btn" data-i="${i}">Let back in</button></div>`).join('') + '<small id="blockedMsg" style="color:var(--dim)">A block takes effect the next time decks are built, and so does letting one back in.</small>'
+    : '<small style="color:var(--dim)">Nothing is blocked. After an 86 on the jukebox, a song or an artist can be kept off every deck, and they are listed here.</small>';
+  el.querySelectorAll('button[data-i]').forEach((b) => b.addEventListener('click', async () => {
+    const [k, a, t] = rows[+b.dataset.i], r = await host('unblock', { kind: k, artist: a, title: t });
+    showBlocked(box, r); const m = box.querySelector('#blockedMsg'); if (m && r.data.msg) m.textContent = r.data.msg;
+  }));
 }
 
 /* ---------- first run: PIN, folders, a look at the library, a first deck ---------- */

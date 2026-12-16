@@ -50,7 +50,8 @@ TOTAL, GAP = len(LETTERS) * 5, 8                                # cards, same-ar
 MIN_LISTENS, EXTRA_MIN, POP_MODE, POP_INFO = 25_000, 150_000, 'fixed', {}      # A-side floor, floor for a 2nd/3rd card by one artist; set by load() from the library itself
 DB = None                                                    # the library file, set by load()
 EXTRA = {}                                                   # what the last deck wants saved in its file (the seed)
-NEVER = set()                                                # artist keys to block from every deck
+NEVER, BLOCKED_SONGS = set(), set()                          # artist keys and songs blocked from every deck (data/blocked.json, see blocklist.py)
+BLOCK_FILE = os.path.join(ROOT, 'data', 'blocked.json')
 # (artist, A-side) -> year, where the lookups get it wrong
 YEAR_FIX = {(a, t): y for a, t, y in J.config.personal('year_fixes.json', [])}
 FAM_TOTAL = sum(q for *_, q in J.FAMILIES)                 # the family quotas are written for 120 cards and scaled up
@@ -64,7 +65,7 @@ def load(library):
     T, _, _, ok = J.load_library(library)
     FAM_NAMES = J.artist_names(T, ok)
     POP = J.cache()['artists']
-    _depth.clear(); set_floors()
+    _depth.clear(); set_floors(); load_blocks()
 
 # Songs 86'd on the iPad (tools/eighty_six.py): {deck id: [[artist, title], ...]}. They stay out of that deck through rebuilds.
 BANNED_FILE = os.path.join(ROOT, 'data', '86.json')
@@ -89,6 +90,13 @@ def listens(t):
     if not info: return 0
     n = J.norm(t['Name'])
     return max((l for title, l, _ in info['recs'] if title == n), default=0)
+
+def load_blocks():
+    global NEVER, BLOCKED_SONGS
+    import blocklist
+    b = blocklist.load(BLOCK_FILE)
+    NEVER = {J.artist_key({'Artist': a}) for a in b['artists']}
+    BLOCKED_SONGS = {song_key(a, t) for a, t in b['songs']}
 
 def set_floors():
     """The popularity floors. By default they are percentiles of the library's own songs that have popularity data: an A-side must be in the
@@ -160,6 +168,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if not ok(tid, t, allow):
             no('a genre the settings keep off (Christmas and holiday by default)' if J.SKIPGENRE.search((t.get('Genre') or '') + ('; holiday' if t.get('Holiday') else '')) else 'not music (podcast, video, no title or artist)'); continue
         if J.artist_key(t) in NEVER: no('artist blocked from every deck'); continue
+        if BLOCKED_SONGS and song_key(t['Artist'], t['Name']) in BLOCKED_SONGS: no('song blocked from every deck'); continue
         if J.artist_key(t) in exclude_artists: no('artist already on the deck'); continue
         g = t.get('Genre') or ''
         if t.get('Holiday') and not J.CHRISTMAS.search(g): g += '; holiday'     # so the holiday deck finds it
