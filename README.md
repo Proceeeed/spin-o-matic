@@ -11,6 +11,25 @@ It reads your music from [Navidrome](https://www.navidrome.org/) and plays it wi
 This is an early release. Setup happens mostly in a web page, but you start the service from a terminal, and it runs on Linux only for now
 (see [Where it is going](#where-it-is-going)).
 
+## What it looks like
+![The jukebox: two pages of title strips, a keypad, the song that is playing and the lights at the sides](docs/images/jukebox.jpg)
+
+Guests tap a strip, or type its letter and number. Each strip has two songs, an A side and a B side. The ticker along the top shows what is
+playing and what is up next, and the logo lights up while music plays. The lights at the sides appear on screens wider than 16:9.
+
+![Choosing a deck](docs/images/choose-a-deck.jpg)
+
+A deck is a short list of songs picked from your library. The host switches decks from the window behind the `111` code.
+
+The host builds and manages decks in a separate page, `builder.html`, behind a PIN:
+
+![The deck builder: the list of decks](docs/images/builder-decks.png)
+![The deck builder: making a new deck, step 1 of 6, where the songs come from](docs/images/builder-new-deck.png)
+![First-run setup: a plain-words look at your library](docs/images/setup-library.png)
+
+On the first visit, setup walks through a host PIN, your music, a plain-words look at your library (above), a first deck, and starting the
+jukebox. Later, the Library tab shows the same look, plus the genres and the settings for what decks leave out.
+
 ## What you need
 - A Linux computer connected to speakers, with PipeWire
 - Python 3, `mpv`, `ffmpeg` and `curl`
