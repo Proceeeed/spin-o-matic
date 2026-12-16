@@ -389,7 +389,17 @@ const pollState = () => api('state?pid=' + encodeURIComponent(PID)).then(applySt
    tells the service when it ends. Only one screen plays at a time. */
 const PID = (() => { try { let v = localStorage.getItem('jukeboxScreen'); if (!v) { v = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem('jukeboxScreen', v); } return v; } catch (e) { return 'screen' + Math.random().toString(36).slice(2, 12); } })();
 const snd = { out: 'server', player: null, canServer: true, gen: -1, id: null, audio: null, ctx: null, gain: null, timer: 0, blocked: false, last: null };
-const iPlay = () => snd.out === 'device' && snd.player === PID;
+/* Every window in one browser has the same PID, so among them one holds the sound: the last one opened, shown or tapped. */
+const TAB = Math.random().toString(36).slice(2);
+const myTurn = () => { try { return (localStorage.getItem('jukeboxSoundTab') || TAB) === TAB; } catch (e) { return true; } };
+const takeTurn = () => { try { localStorage.setItem('jukeboxSoundTab', TAB); } catch (e) { /* storage off: nothing to share */ } };
+const hush = () => { if (snd.audio) snd.audio.pause(); clearTimeout(snd.timer); snd.gen = -1; snd.id = null; };
+takeTurn();
+window.addEventListener('pointerdown', takeTurn, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) takeTurn(); });
+window.addEventListener('storage', (e) => { if (e.key === 'jukeboxSoundTab' && !myTurn()) hush(); });      // another window took over
+const chosen = () => snd.out === 'device' && snd.player === PID;          // this browser was picked to play
+const iPlay = () => chosen() && myTurn();                                 // and this window is the one that does
 function soundEngine() {
   if (snd.audio) return snd.audio;
   const a = new Audio(); a.preload = 'auto'; snd.audio = a;
@@ -440,7 +450,7 @@ function handleSound(st) {
     if (p && snd.audio && !st.paused && snd.audio.currentTime && Math.abs(snd.audio.currentTime - (st.elapsed - (p.leadMs || 0) / 1000)) > 6 && !snd.audio.seeking) {
       try { snd.audio.currentTime = Math.max(0, st.elapsed - (p.leadMs || 0) / 1000); } catch (e) { /* ignore */ }   // far off the service's clock: follow it
     }
-  } else if (was && snd.audio) { snd.audio.pause(); clearTimeout(snd.timer); snd.gen = -1; snd.id = null; }
+  } else if ((was || snd.gen >= 0) && snd.audio) hush();
   showSoundNotice(); showSoundBtn();
 }
 function showLeveling(l) {
