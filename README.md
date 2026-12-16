@@ -11,6 +11,11 @@ It reads your music from [Navidrome](https://www.navidrome.org/) and plays it wi
 This is an early release. Setup happens mostly in a web page, but you start the service from a terminal, and it runs on Linux only for now
 (see [Where it is going](#where-it-is-going)).
 
+## How this was made
+I'm a graphic designer, not a software developer. Spin-O-Matic is my idea and my design: the title strips, the look, and how guests use
+it. I made the product decisions, and Claude, an AI model, wrote the code under my direction. I use it at home, but no professional
+developer has reviewed the code.
+
 ## What it looks like
 ![The jukebox: two pages of title strips, a keypad, the song that is playing and the lights at the sides](docs/images/jukebox.jpg)
 
@@ -29,6 +34,13 @@ The host builds and manages decks in a separate page, `builder.html`, behind a P
 
 On the first visit, setup walks through a host PIN, your music, a plain-words look at your library (above), a first deck, and starting the
 jukebox. Later, the Library tab shows the same look, plus the genres and the settings for what decks leave out.
+
+## The design
+<img src="jukebox/prototype/design/showcase/logo.svg" alt="The Spin-O-Matic logo" width="424">
+
+The title strips come in four styles: arrows, bars, hex and stars. I drew them in Illustrator, and the jukebox colors them by genre.
+
+<img src="jukebox/prototype/design/showcase/strips.svg" alt="Four blank title strips: arrows, bars, hex and stars" width="482">
 
 ## What you need
 - A Linux computer connected to speakers, with PipeWire
