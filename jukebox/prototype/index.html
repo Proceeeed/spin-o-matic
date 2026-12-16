@@ -56,7 +56,11 @@
         <ul class="admin-list" id="adminList"></ul>
         <a class="admin-link" href="builder.html">BUILD OR CHANGE DECKS &rsaquo;</a>
         <button class="admin-link" id="lampsBtn" type="button"></button>
-        <button class="admin-link" id="soundBtn" type="button" hidden></button>
+        <div class="play-on" id="playOn" hidden>
+          <span>PLAY ON</span>
+          <div class="play-on-pick" role="group" aria-label="Play on"><button type="button" id="playServer">SERVER</button><button type="button" id="playDevice">THIS DEVICE</button></div>
+          <small id="playNote"></small>
+        </div>
         <div class="admin-confirm" id="adminConfirm" hidden>
           <div><b id="adminAsk"></b><small id="adminNote"></small></div>
           <button class="admin-btn" id="adminNo">CANCEL</button><button class="admin-btn go" id="adminYes">LOAD</button>

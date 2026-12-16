@@ -357,3 +357,14 @@ body.lit .lamp .frost { box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047, 0 0 26
 
 .admin-note { margin: 0; padding: 8px 14px; text-align: center; font: 600 13px/1.35 var(--font-strip); letter-spacing: .04em; opacity: .8; }
 .admin-note[hidden] { display: none; }
+
+/* Where the sound plays: two choices side by side, the one in use lit */
+.play-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 8px 4px; font: 700 12px/1 var(--font-strip); letter-spacing: .12em; color: #cfc4ad; }
+.play-on[hidden] { display: none; }
+.play-on-pick { display: inline-flex; border: 2px solid #8b9094; border-radius: 9px; overflow: hidden; }
+.play-on-pick button { min-height: 40px; padding: 0 16px; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.play-on-pick button + button { border-left: 2px solid #8b9094; }
+.play-on-pick button.on { background: #1b1d1f; color: #8ef08e; }
+.play-on-pick button:disabled { opacity: .35; cursor: default; }
+.play-on small { flex-basis: 100%; text-align: center; letter-spacing: .06em; opacity: .75; }
+.play-on small:empty { display: none; }

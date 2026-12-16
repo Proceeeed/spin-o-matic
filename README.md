@@ -64,8 +64,8 @@ Your decks, play history, PIN and keys live in two Docker volumes, so rebuilding
 - **A speaker or output other than the default:** add `JUKEBOX_AUDIO_DEVICE` under `environment:` (see `.env.example`).
 - **Your user is not number 1000** (`id -u`): uncomment the `user:` line in the compose file with your numbers.
 
-**On a Mac or Windows,** Docker Desktop runs containers in a hidden virtual machine with no route to the sound hardware, so the computer's own
-speakers stay silent. Play the sound on a screen instead: type `111` and tap the Sound button (see "Sound on the screen itself" below). Installing
+**On a Mac or Windows,** Docker Desktop runs containers in a hidden virtual machine with no route to the sound hardware, so the server
+stays silent. Play on your device instead: type `111` and choose **This device** (see "Play on: Server or This device" below). Installing
 on a Mac or Windows has not been tried yet.
 
 ### A plain install on Linux
@@ -90,10 +90,10 @@ nothing to look up. You do this once; later builds reuse what was looked up.
 **The screen.** Any screen with a web browser works: a tablet, laptop, monitor or TV. It is for landscape screens, from 4:3 (an iPad) to
 16:9. The jukebox draws a fixed-size stage and scales it to fit, with dark bars where the screen is a different shape, and on a very wide
 screen the bars hold a set of lights. Portrait screens, phones and very small windows get a "turn the screen sideways" notice. The screen only
-sends picks: the computer plays the music through its own speakers. If you run a firewall, allow port 8877 on your home network only.
+sends picks: the music plays on the server (the computer running the jukebox), or on one device if you choose (below). If you run a firewall, allow port 8877 on your home network only.
 **There is no login on the jukebox page, so do not expose it to the internet.**
 
-**Sound on the screen itself.** By default the computer plays the music. If it has no sound hardware (a container on a Mac or Windows, a NAS), or you'd rather hear it from the screen, open the 111 window and tap "Sound: ...": that screen then plays the songs, levelled the same way. Only one screen plays at a time, and if it sleeps or disconnects the music pauses. It's convenience quality, not bit-perfect, because the browser resamples. Browsers only allow sound after a tap, and some (Safari on an iPad) pause it when the screen locks, so turn off auto-lock for a party.
+**Play on: Server or This device.** By default the music plays on the server, the computer that runs the jukebox. If it has no sound hardware (a container on a Mac or Windows, a NAS), or you'd rather hear it where you're tapping, open the 111 window and choose **This device**: that browser then plays the songs, levelled the same way. Only one device plays at a time, there is one queue for everyone, and if the playing device sleeps or disconnects the music pauses. It's convenience quality, not bit-perfect, because the browser resamples. Browsers only allow sound after a tap, and some (Safari on an iPad) pause it when the screen locks, so turn off auto-lock for a party.
 
 ### Without the browser setup
 Everything the setup page does can be done in a terminal. Copy `.env.example` to `.env`, fill it in (only `MUSIC_PATH`, the folder Navidrome

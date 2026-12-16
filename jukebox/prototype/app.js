@@ -453,18 +453,17 @@ function showSoundNotice() {
   const none = snd.out === 'device' && !snd.player;
   const need = iPlay() && snd.blocked;
   n.hidden = !(none || need);
-  n.textContent = need ? 'TAP HERE TO START THE SOUND' : 'NO SCREEN IS PLAYING THE SOUND. TAP HERE TO PLAY ON THIS SCREEN';
+  n.textContent = need ? 'TAP HERE TO START THE SOUND' : 'NO DEVICE IS PLAYING THE SOUND. TAP HERE TO PLAY ON THIS DEVICE';
 }
-const SOUND_LABEL = {
-  here: 'SOUND: ON THIS SCREEN (TAP FOR THE COMPUTER’S SPEAKERS)',
-  other: 'SOUND: ON ANOTHER SCREEN (TAP TO PLAY HERE)',
-  none: 'SOUND: NO SCREEN YET (TAP TO PLAY HERE)',
-  server: 'SOUND: THE COMPUTER’S SPEAKERS (TAP TO PLAY ON THIS SCREEN)',
-};
+/* "Play on: Server | This device" in the 111 window. Both choices are always shown; the one in use is lit. */
 function showSoundBtn() {
-  const b = $('soundBtn'); if (!b) return;
-  b.textContent = SOUND_LABEL[iPlay() ? 'here' : snd.out === 'device' ? (snd.player ? 'other' : 'none') : 'server'];
-  b.hidden = !live;
+  const box = $('playOn'); if (!box) return;
+  box.hidden = !live;
+  const server = snd.out === 'server', here = iPlay();
+  $('playServer').classList.toggle('on', server); $('playServer').setAttribute('aria-pressed', server); $('playServer').disabled = !snd.canServer;
+  $('playDevice').classList.toggle('on', here); $('playDevice').setAttribute('aria-pressed', here);
+  $('playNote').textContent = server || here ? (snd.canServer ? '' : 'The server has no sound of its own.')
+    : snd.player ? 'Playing on another device.' : 'No device is playing yet.';
 }
 function chooseSound(mode) {
   if (mode === 'device') unlockSound();
@@ -658,7 +657,8 @@ $('lampsBtn').addEventListener('click', () => {
   showLampMode(); fitStage();
 });
 showLampMode();
-$('soundBtn').addEventListener('click', () => { chooseSound(iPlay() ? 'server' : 'device'); });
+$('playServer').addEventListener('click', () => { if (snd.out !== 'server') chooseSound('server'); });
+$('playDevice').addEventListener('click', () => { if (!iPlay()) chooseSound('device'); else { unlockSound(); tryPlay(); } });
 $('soundNotice').addEventListener('click', () => { unlockSound(); if (iPlay()) tryPlay(); else chooseSound('device'); });
 showSoundBtn();
 $('adminList').addEventListener('click', (e) => {

@@ -551,8 +551,8 @@ class Jukebox:
                 self.player_id, self.player_seen = pid, time.monotonic()
                 if self.output == 'device':
                     if took_over and self.now: self.device.reissue()
-                    return True, 'This screen plays the sound'
-            elif self.output == 'server': return True, 'The sound comes from the computer'
+                    return True, 'Playing on this device'
+            elif self.output == 'server': return True, 'Playing on the server'
             old, pos = self.mpv, self.mpv.elapsed
             old.stop()
             self.output = mode
@@ -562,7 +562,7 @@ class Jukebox:
                 if self.paused: new.pause(True)
             self.refresh_preload(force=True); self._persist()
             log('sound output ->', mode, '(screen ' + self.player_id + ')' if mode == 'device' else '')
-            return True, 'This screen plays the sound' if mode == 'device' else 'The sound comes from the computer'
+            return True, 'Playing on this device' if mode == 'device' else 'Playing on the server'
 
     def seen(self, pid):
         """The playing screen asks for the state about every second and a half: that is how we know it is still there."""
