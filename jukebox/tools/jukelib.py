@@ -274,8 +274,17 @@ def cache():
     return _cache
 def save_cache():
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    with open(CACHE + '.tmp', 'w', encoding='utf-8') as f: json.dump(cache(), f, ensure_ascii=False)
-    os.replace(CACHE + '.tmp', CACHE)
+    mine = cache()
+    try:                                     # another build may have saved lookups since this one read the file: keep both
+        with open(CACHE, encoding='utf-8') as f: disk = json.load(f)
+        for part, entries in disk.items():
+            if isinstance(entries, dict) and isinstance(mine.get(part), dict):
+                for k, v in entries.items(): mine[part].setdefault(k, v)
+            else: mine.setdefault(part, entries)
+    except (OSError, ValueError): pass
+    tmp = f'{CACHE}.{os.getpid()}.tmp'       # one name per process, so two builds never move each other's file
+    with open(tmp, 'w', encoding='utf-8') as f: json.dump(mine, f, ensure_ascii=False)
+    os.replace(tmp, CACHE)
 
 def token():
     return config.env('LISTENBRAINZ_TOKEN')

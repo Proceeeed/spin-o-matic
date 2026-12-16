@@ -26,6 +26,7 @@ while the full run is still to come.  Run check_library.py first to see whether 
 import sys, os, re, math, json, collections, hashlib, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import itertools
 import jukelib as J
 import recipe as R
 
@@ -396,26 +397,29 @@ def build(r):
     need = TOTAL - len(main)
     if need:
         f = r.get('filler', {})
-        fr = {'genre': f.get('genre'), 'min_listens': f.get('min_listens', MIN_LISTENS)}
+        span = {'years': r['years']} if r.get('years') else {}      # a deck of one period never takes songs from another, filler included
+        fr = {'genre': f.get('genre'), 'min_listens': f.get('min_listens', MIN_LISTENS), **span}
         used = set().union(*[c['artists'] for c in main]) if main else set()
         if LOOKUP and not QUICK: lookup_missing(pool({**fr, 'min_listens': 0}, used), False)
         fsongs = pool(fr, used)
-        extra = pick_families(make_cards(fsongs, fr), need)
+        choose = (lambda cards, n: pick_top(cards, n, r)) if span else pick_families      # pick_top holds to the recipe's years
+        in_span = lambda c: not span or bool(year_of(c) and span['years'][0] <= year_of(c) <= span['years'][1])
+        extra = choose(make_cards(fsongs, fr), need)
         if len(extra) < need and f.get('genre'):          # the filler genre ran dry: finish with the all-purpose mix
             used |= set().union(*[c['artists'] for c in extra]) if extra else set()
-            fr2 = {'min_listens': MIN_LISTENS}
-            extra += pick_families(make_cards(pool(fr2, used), fr2), need - len(extra))
+            fr2 = {'min_listens': MIN_LISTENS, **span}
+            extra += choose(make_cards(pool(fr2, used), fr2), need - len(extra))
         if len(extra) < need:        # still short: less-known songs fill the rest, so a small or obscure library still gets a deck
             before = len(extra)
             used |= set().union(*[c['artists'] for c in extra]) if extra else set()
             for per in (1, 3):           # first one card per artist, then up to three
-                fr3 = {'min_listens': 0, 'any_genre': True, 'max_per_artist': per}
+                fr3 = {'min_listens': 0, 'any_genre': True, 'max_per_artist': per, **span}
                 taken = {x for c in main + extra for x in (c['tidA'], c.get('tidB'))}
                 songs3 = pool(fr3, used if per == 1 else frozenset())
                 size = collections.Counter(J.artist_key(t) for _, t in songs3)      # an artist with many songs here is likely a favorite
                 more = sorted(make_cards(songs3, fr3), key=lambda c: (-c['score'], -size[J.artist_key(c['A'])],
                                                                       hash_order(J.artist_key(c['A']))))
-                extra += [c for c in more if c['tidA'] not in taken and c.get('tidB') not in taken][:need - len(extra)]
+                extra += list(itertools.islice((c for c in more if c['tidA'] not in taken and c.get('tidB') not in taken and in_span(c)), need - len(extra)))
                 if len(extra) >= need: break
             print(f'  short on well-known songs: {len(extra) - before} cards filled with less-known ones')
         for c in extra: c['kind'] = 'filler'
