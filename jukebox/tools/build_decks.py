@@ -273,14 +273,30 @@ def every_card(songs):
     return [{'fam': J.family(A.get('Genre')) or 'other', 'score': score(ta, A) + score(tb, B),
              'artists': {J.artist_key(A), J.artist_key(B)}, 'A': A, 'B': B, 'tidA': ta} for (ta, A), (tb, B) in pairs]
 
+_EARLIEST = {}
+
+
+def earliest_in_library(A):
+    """The earliest year the library itself gives this artist's song. A song often sits on a compilation or reissue whose tags say that
+    release's year (Led Zeppelin's Remasters says 1990 for songs from the 1970s) while the original album is in the library too."""
+    if not _EARLIEST:
+        for t in T.values():
+            y = t.get('First') or (None if t.get('Collection') else t.get('Year'))     # a compilation's own year says nothing about the song
+            if y and 1900 <= y <= 2026:
+                k = (clean(aname(t)), clean(t['Name']))
+                if y < _EARLIEST.get(k, 9999): _EARLIEST[k] = y
+    return _EARLIEST.get((clean(aname(A)), clean(A['Name'])))
+
+
 def year_of(c):
     """Earliest believable year: reissues and compilations only ever push a year later, so take the minimum."""
     if 'year' not in c:
         A = c['A']
+        seen = earliest_in_library(A)
         if A.get('First'):                                   # already in the song's tags: nothing to look up
-            c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or A['First']
+            c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min(A['First'], seen or A['First'])
             return c['year']
-        cand = [A.get('Year')] if QUICK or PREVIEW else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year')]      # a quick look trusts the tag year
+        cand = [None if A.get('Collection') else A.get('Year'), seen] if QUICK or PREVIEW else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year'), seen]      # a quick look trusts the tag year
         c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min((y for y in cand if y and 1900 <= y <= 2026), default=None)
     return c['year']
 

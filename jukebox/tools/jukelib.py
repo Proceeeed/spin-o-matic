@@ -13,7 +13,7 @@ BAD = re.compile(r'\b(live|remix|mix|demo|skit|intro|outro|interlude|instrumenta
 CHRISTMAS = re.compile(r'christmas|holiday', re.I)    # what counts as a Christmas song (red strips; the Holiday deck)
 SKIPGENRE = re.compile(config.skip_genres() or r'(?!)', re.I)   # genres kept off decks that do not ask for them (settings: skip_genres; a recipe can allow them)
 # Collections (and live albums): their release date says nothing about when a song first came out.
-COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective', re.I)
+COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective|^remasters?$', re.I)
 
 # genre family -> (regex on genre, number of cards wanted). 24 letters x 5 records = 120.
 FAMILIES = [
@@ -222,6 +222,7 @@ def navidrome_tracks(db):
         years = [y for y in (first, year) if y]
         T[id_] = {'Name': title, 'Artist': artist, 'Album Artist': aa, 'Album': album, 'Compilation': bool(comp),
                   'Genre': genres[0] if genres else '', 'Genres': genres, 'Year': min(years) if years else None, 'Bit Rate': rate,
+                  'Collection': bool(collection),
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
                   'Kind': KINDS.get(codec, f'{suffix.upper()} audio file'),
                   'Recording': recording or None, 'ArtistMbid': artist_mbid or None, 'Track': track or None,
