@@ -53,13 +53,14 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import host_api, blocklist, sidedb, sqlite3, write_back, similar
+import host_api, blocklist, sidedb, sqlite3, write_back, similar, convert
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 WEB = os.path.join(JUKE, 'prototype')
 DECKS = os.path.join(JUKE, 'data', 'decks')            # built from one library, so kept with its data; served as /decks/
 TRACKS = os.path.join(JUKE, 'data', 'tracks')
 LOUDNESS = os.path.join(JUKE, 'data', 'loudness.json')
+STREAM = os.path.join(JUKE, 'data', 'stream')             # temporary FLAC copies for browsers without Apple Lossless (convert.py)
 
 # Rules (kept identical to the prototype's stub in prototype/app.js)
 PER_COL, MAX_WAIT, COOLDOWN, REPEAT_GAP, RECENT_KEEP, PAUSE_STOP = 5, 100, 1.5, 15, 40, 5 * 60   # MAX_WAIT is only a safety cap: the queue is effectively unlimited
@@ -702,11 +703,14 @@ class Handler(SimpleHTTPRequestHandler):
     AUDIO_TYPES = {'.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.aif': 'audio/aiff',
                    '.aiff': 'audio/aiff', '.ogg': 'audio/ogg', '.opus': 'audio/ogg'}
 
-    def send_audio(self, sid):
+    def send_audio(self, sid, as_flac=False, only_prepare=False):
         """A song's file for a screen that plays the sound, with byte ranges so it can start part way. Only songs that are playing, next or
         queued can be fetched."""
         path = JB.audio_path(sid) if JB else None
         if not path: return self.send_error(404)
+        if as_flac: path = convert.flac(path, STREAM) or path       # the screen said its browser cannot play Apple Lossless
+        if only_prepare:                                           # the next song, converted ahead of time
+            self.send_response(204); return self.end_headers()
         size = os.path.getsize(path); start, end, code = 0, size - 1, 200
         m = re.fullmatch(r'bytes=(\d*)-(\d*)', (self.headers.get('Range') or '').strip())
         if m and (m.group(1) or m.group(2)):
@@ -738,7 +742,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split('?')[0]
-        if p.startswith('/api/audio/'): return self.send_audio(p[len('/api/audio/'):])
+        if p.startswith('/api/audio/'):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            return self.send_audio(p[len('/api/audio/'):], 'flac' in q, 'prepare' in q)
         if p == '/api/state':
             if JB: JB.seen(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('pid', [''])[0])
             return self.send_json(JB.state() if JB else {'setup': True})      # no music or decks yet: the page goes to the setup
@@ -820,6 +826,7 @@ def main():
                 try: JB.improve_round(lambda: HOST.job.get('state') == 'running')
                 except Exception as e: log('similar-artist matches:', e)
         threading.Thread(target=improver, daemon=True).start()
+    convert.clear(STREAM)
     if JB: host_api.start_leveling()            # finish any volume measuring a restart interrupted
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     srv.daemon_threads = True

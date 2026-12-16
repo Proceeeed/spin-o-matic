@@ -400,6 +400,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) take
 window.addEventListener('storage', (e) => { if (e.key === 'jukeboxSoundTab' && !myTurn()) hush(); });      // another window took over
 const chosen = () => snd.out === 'device' && snd.player === PID;          // this browser was picked to play
 const iPlay = () => chosen() && myTurn();                                 // and this window is the one that does
+/* Chrome and Firefox cannot play Apple Lossless: they ask the service for FLAC instead (it only converts the songs that need it). */
+const FLAC = (() => { try { return new Audio().canPlayType('audio/mp4; codecs="alac"') ? '' : '?flac=1'; } catch (e) { return ''; } })();
 function soundEngine() {
   if (snd.audio) return snd.audio;
   const a = new Audio(); a.preload = 'auto'; snd.audio = a;
@@ -423,7 +425,7 @@ function unlockSound() {     // must run inside a tap: browsers only let a page 
 function startSong(p) {
   const a = soundEngine(); clearTimeout(snd.timer);
   snd.gen = p.gen; snd.id = p.id;
-  a.pause(); a.src = 'api/audio/' + p.id; setLevel(p.gainDb);
+  a.pause(); a.src = 'api/audio/' + p.id + FLAC; setLevel(p.gainDb);
   const go = () => {
     const seek = () => { try { if (p.startAt > 0.5) a.currentTime = p.startAt; } catch (e) { /* not seekable yet */ } };
     a.addEventListener('loadedmetadata', seek, { once: true });
@@ -447,6 +449,7 @@ function handleSound(st) {
     else if (p.gen !== snd.gen || p.id !== snd.id) startSong(p);
     else if (st.paused) { if (snd.audio) snd.audio.pause(); }
     else if (snd.audio && snd.audio.paused && !snd.timer) tryPlay();
+    if (FLAC && p && p.next && p.next !== snd.last) { snd.last = p.next; fetch('api/audio/' + p.next + FLAC + '&prepare=1').catch(() => {}); }   // convert the next song ahead
     if (p && snd.audio && !st.paused && snd.audio.currentTime && Math.abs(snd.audio.currentTime - (st.elapsed - (p.leadMs || 0) / 1000)) > 6 && !snd.audio.seeking) {
       try { snd.audio.currentTime = Math.max(0, st.elapsed - (p.leadMs || 0) / 1000); } catch (e) { /* ignore */ }   // far off the service's clock: follow it
     }
