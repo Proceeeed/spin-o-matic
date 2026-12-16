@@ -301,8 +301,9 @@ def year_of(c):
     if 'year' not in c:
         A = c['A']
         seen = earliest_in_library(A)
-        if A.get('First'):                                   # already in the song's tags: nothing to look up
-            c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min(A['First'], seen or A['First'])
+        own = A.get('First') or (tagged_year(A) if A.get('Collection') else None)
+        if own:                                              # an original date in the song's tags is the source: nothing to look up
+            c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min(own, seen or own)
             return c['year']
         cand = [tagged_year(A), seen, J.cache()['years'].get(f"rec|{aname(A)}|{clean(A['Name'])}")] if QUICK or PREVIEW else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year'), seen]      # a quick look trusts the tag year
         c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min((y for y in cand if y and 1900 <= y <= 2026), default=None)
