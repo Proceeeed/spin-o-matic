@@ -93,6 +93,8 @@ screen the bars hold a set of lights. Portrait screens, phones and very small wi
 sends picks: the computer plays the music through its own speakers. If you run a firewall, allow port 8877 on your home network only.
 **There is no login on the jukebox page, so do not expose it to the internet.**
 
+**Sound on the screen itself.** By default the computer plays the music. If it has no sound hardware (a container on a Mac or Windows, a NAS), or you'd rather hear it from the screen, open the 111 window and tap "Sound: ...": that screen then plays the songs, levelled the same way. Only one screen plays at a time, and if it sleeps or disconnects the music pauses. It's convenience quality, not bit-perfect, because the browser resamples. Browsers only allow sound after a tap, and some (Safari on an iPad) pause it when the screen locks, so turn off auto-lock for a party.
+
 ### Without the browser setup
 Everything the setup page does can be done in a terminal. Copy `.env.example` to `.env`, fill it in (only `MUSIC_PATH`, the folder Navidrome
 reads, and `NAVIDROME_DB`, the path to its `navidrome.db`, are needed), then:

@@ -372,6 +372,7 @@ const api = (path, body) => fetch('api/' + path, body === undefined ? {} : { met
 function applyState(st) {
   if (!st) return;
   seenStamp = st.stamp || '';
+  handleSound(st);
   const sig = JSON.stringify([st.deck, st.stamp, st.queue.map((q) => q.deck + q.code), st.now && st.now.deck + st.now.code, st.paused, st.party]);
   if (sig === lastSig) return;                          // nothing changed: leave the ticker (and its scroll) alone
   lastSig = sig;
@@ -380,7 +381,90 @@ function applyState(st) {
   if ((st.deck !== deckId || rebuilt) && deckIndex.some((d) => d.id === st.deck)) { loadDeck(st.deck, { announce: rebuilt ? false : !!deckId, keepPage: rebuilt }); return; }
   syncQueuedMarks(); updateTicker();
 }
-const pollState = () => api('state').then(applyState).catch(() => {});
+const pollState = () => api('state?pid=' + encodeURIComponent(PID)).then(applyState).catch(() => {});
+/* ---------- sound on this screen ----------
+   By default the computer running the jukebox plays the music. When the host picks "play on this screen", the service
+   names one screen (by the id kept here) as the player. That screen asks for each song's file, plays it, levels it, and
+   tells the service when it ends. Only one screen plays at a time. */
+const PID = (() => { try { let v = localStorage.getItem('jukeboxScreen'); if (!v) { v = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem('jukeboxScreen', v); } return v; } catch (e) { return 'screen' + Math.random().toString(36).slice(2, 12); } })();
+const snd = { out: 'server', player: null, canServer: true, gen: -1, id: null, audio: null, ctx: null, gain: null, timer: 0, blocked: false, last: null };
+const iPlay = () => snd.out === 'device' && snd.player === PID;
+function soundEngine() {
+  if (snd.audio) return snd.audio;
+  const a = new Audio(); a.preload = 'auto'; snd.audio = a;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { snd.ctx = new AC(); snd.gain = snd.ctx.createGain(); snd.ctx.createMediaElementSource(a).connect(snd.gain); snd.gain.connect(snd.ctx.destination); }
+  } catch (e) { snd.ctx = snd.gain = null; }
+  a.addEventListener('ended', () => { if (iPlay() && snd.gen >= 0) api('device/ended', { gen: snd.gen }).then(applyState).catch(() => {}); });
+  a.addEventListener('error', () => { if (iPlay() && snd.gen >= 0) api('device/error', { gen: snd.gen }).then(applyState).catch(() => {}); });
+  return a;
+}
+function setLevel(db) {
+  const g = Math.pow(10, (db || 0) / 20);
+  if (snd.gain) { snd.audio.volume = 1; snd.gain.gain.value = g; } else snd.audio.volume = Math.min(1, g);
+}
+function unlockSound() {     // must run inside a tap: browsers only let a page make sound after one
+  const a = soundEngine();
+  if (snd.ctx && snd.ctx.state === 'suspended') snd.ctx.resume().catch(() => {});
+  return a;
+}
+function startSong(p) {
+  const a = soundEngine(); clearTimeout(snd.timer);
+  snd.gen = p.gen; snd.id = p.id;
+  a.pause(); a.src = 'api/audio/' + p.id; setLevel(p.gainDb);
+  const go = () => {
+    const seek = () => { try { if (p.startAt > 0.5) a.currentTime = p.startAt; } catch (e) { /* not seekable yet */ } };
+    a.addEventListener('loadedmetadata', seek, { once: true });
+    if (a.readyState >= 1) seek();
+    if (!paused) tryPlay();
+  };
+  if (p.leadMs > 0 && p.startAt <= 0.5) snd.timer = setTimeout(go, p.leadMs); else go();
+}
+function tryPlay() {
+  const a = snd.audio; if (!a) return;
+  if (snd.ctx && snd.ctx.state === 'suspended') snd.ctx.resume().catch(() => {});
+  const r = a.play();
+  if (r && r.then) r.then(() => { snd.blocked = false; showSoundNotice(); }).catch((e) => { if (e && e.name === 'NotAllowedError') { snd.blocked = true; showSoundNotice(); } });
+}
+function handleSound(st) {
+  const was = iPlay();
+  snd.out = st.output || 'server'; snd.player = st.player || null; snd.canServer = st.canServer !== false;
+  if (iPlay()) {
+    const p = st.play;
+    if (!p) { if (snd.audio) { snd.audio.pause(); clearTimeout(snd.timer); } snd.gen = -1; }
+    else if (p.gen !== snd.gen || p.id !== snd.id) startSong(p);
+    else if (st.paused) { if (snd.audio) snd.audio.pause(); }
+    else if (snd.audio && snd.audio.paused && !snd.timer) tryPlay();
+    if (p && snd.audio && !st.paused && snd.audio.currentTime && Math.abs(snd.audio.currentTime - (st.elapsed - (p.leadMs || 0) / 1000)) > 6 && !snd.audio.seeking) {
+      try { snd.audio.currentTime = Math.max(0, st.elapsed - (p.leadMs || 0) / 1000); } catch (e) { /* ignore */ }   // far off the service's clock: follow it
+    }
+  } else if (was && snd.audio) { snd.audio.pause(); clearTimeout(snd.timer); snd.gen = -1; snd.id = null; }
+  showSoundNotice(); showSoundBtn();
+}
+function showSoundNotice() {
+  const n = $('soundNotice'); if (!n) return;
+  const none = snd.out === 'device' && !snd.player;
+  const need = iPlay() && snd.blocked;
+  n.hidden = !(none || need);
+  n.textContent = need ? 'TAP HERE TO START THE SOUND' : 'NO SCREEN IS PLAYING THE SOUND. TAP HERE TO PLAY ON THIS SCREEN';
+}
+const SOUND_LABEL = {
+  here: 'SOUND: ON THIS SCREEN (TAP FOR THE COMPUTER’S SPEAKERS)',
+  other: 'SOUND: ON ANOTHER SCREEN (TAP TO PLAY HERE)',
+  none: 'SOUND: NO SCREEN YET (TAP TO PLAY HERE)',
+  server: 'SOUND: THE COMPUTER’S SPEAKERS (TAP TO PLAY ON THIS SCREEN)',
+};
+function showSoundBtn() {
+  const b = $('soundBtn'); if (!b) return;
+  b.textContent = SOUND_LABEL[iPlay() ? 'here' : snd.out === 'device' ? (snd.player ? 'other' : 'none') : 'server'];
+  b.hidden = !live;
+}
+function chooseSound(mode) {
+  if (mode === 'device') unlockSound();
+  return api('output', { mode, pid: PID }).then((r) => { if (r && r.state) { applyState(r.state); handleSound(r.state); } if (r && r.msg && !r.ok) toast(r.msg); }).catch(() => {});
+}
+
 const flashCode = (code) => document.querySelectorAll(`.side[data-code="${code}"], .rail span[data-code="${code}"]`).forEach((s) => { s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash'); });
 function lookup(code) {
   const L = code.replace(/\d+$/, ''), n = parseInt(code.slice(L.length), 10);
@@ -568,6 +652,9 @@ $('lampsBtn').addEventListener('click', () => {
   showLampMode(); fitStage();
 });
 showLampMode();
+$('soundBtn').addEventListener('click', () => { chooseSound(iPlay() ? 'server' : 'device'); });
+$('soundNotice').addEventListener('click', () => { unlockSound(); if (iPlay()) tryPlay(); else chooseSound('device'); });
+showSoundBtn();
 $('adminList').addEventListener('click', (e) => {
   const row = e.target.closest('.deck-row'); if (!row) return;
   wanted = deckIndex.find((d) => d.id === row.dataset.id);

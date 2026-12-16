@@ -349,3 +349,8 @@ body.too-narrow #rotate { display: flex; }
 body.lit .lamp .glow { opacity: .92; }
 .lamp .frost::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.55) 0 10%, rgba(255,255,255,.12) 24% 70%, rgba(0,0,0,.18) 100%); }
 body.lit .lamp .frost { box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047, 0 0 26px 4px rgba(255,255,255,.28); }
+
+/* Sound on this screen: a notice when no screen is playing, or the browser is waiting for a tap */
+#soundNotice { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 60; max-width: 80vw; padding: 12px 22px; border: 2px solid #e9edf0; border-radius: 10px;
+  background: #1b1d1f; color: #ffd36b; font: 700 14px/1.2 var(--font-strip); letter-spacing: .12em; text-align: center; cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+#soundNotice[hidden] { display: none; }

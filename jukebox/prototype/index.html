@@ -55,6 +55,7 @@
         <ul class="admin-list" id="adminList"></ul>
         <a class="admin-link" href="builder.html">BUILD OR CHANGE DECKS &rsaquo;</a>
         <button class="admin-link" id="lampsBtn" type="button"></button>
+        <button class="admin-link" id="soundBtn" type="button" hidden></button>
         <div class="admin-confirm" id="adminConfirm" hidden>
           <div><b id="adminAsk"></b><small id="adminNote"></small></div>
           <button class="admin-btn" id="adminNo">CANCEL</button><button class="admin-btn go" id="adminYes">LOAD</button>
@@ -68,6 +69,7 @@
     <div><b>Keep it off the other decks too?</b><small id="blockWhat"></small></div>
     <button class="admin-btn go" data-kind="song">THIS SONG</button><button class="admin-btn go" data-kind="artist" id="blockArtist">THE ARTIST</button><button class="admin-btn" data-kind="">NO THANKS</button>
   </div>
+  <button id="soundNotice" type="button" hidden></button>
   <div id="toast" role="status"></div>
 </div>
 <div class="lamp" id="lampL" aria-hidden="true"></div><div class="lamp" id="lampR" aria-hidden="true"></div>

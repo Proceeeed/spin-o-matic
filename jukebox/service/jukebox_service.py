@@ -39,7 +39,7 @@ JUKEBOX_VOLUME (0-100, default 100), JUKEBOX_TARGET_LUFS (loudness every song is
 data/loudness.json from tools/measure_loudness.py; a song with no measurement plays unchanged), JUKEBOX_LEAD_IN_MS (silence before a song that starts after an idle spell, default
 2000; wakes Bluetooth speakers so the first notes are not clipped. 0 turns it off).
 """
-import hashlib, json, math, os, random, re, socket, subprocess, sys, threading, time
+import hashlib, json, math, os, random, re, shutil, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +80,7 @@ VOLUME = int(CFG.get('JUKEBOX_VOLUME', 100))
 LEAD_IN_MS = int(CFG.get('JUKEBOX_LEAD_IN_MS', 2000))
 TARGET_LUFS = float(CFG.get('JUKEBOX_TARGET_LUFS', -16))
 PEAK_CEIL, MAX_BOOST, MAX_CUT = -1.0, 12.0, -24.0     # dBFS ceiling a boosted song may reach; gain limits in dB
+OUTPUT = CFG.get('JUKEBOX_OUTPUT', '').lower()           # "device": a screen's browser plays the sound; default "server": this computer's player (mpv)
 AO = CFG.get('JUKEBOX_AO', 'pipewire')                  # mpv audio output; "null" for a silent test instance
 STATE_DIR = CFG.get('JUKEBOX_STATE_DIR', os.path.join(JUKE, 'data'))
 STATE_FILE, PLAYLOG = os.path.join(STATE_DIR, 'state.json'), os.path.join(STATE_DIR, 'playlog.jsonl')
@@ -162,12 +163,14 @@ class Mpv:
         if LOADFILE_INDEX: self.cmd('loadfile', path, flag, -1, opts)
         else: self.cmd('loadfile', path, flag, opts)       # mpv before 0.38: no index argument
 
-    def play(self, path, lead_in_ms=0, gain_db=0.0):
-        self.elapsed = 0.0
-        self.loadfile(path, 'replace', self._opts(lead_in_ms, gain_db))
+    def play(self, path, lead_in_ms=0, gain_db=0.0, song=None, start=0.0):
+        self.elapsed = start
+        opts = self._opts(lead_in_ms, gain_db)
+        if start > 0.5: opts['start'] = f'{start:.2f}'                # a hand-over in the middle of a song
+        self.loadfile(path, 'replace', opts)
         self.cmd('set_property', 'pause', False)
 
-    def queue_next(self, path, gain_db=0.0):
+    def queue_next(self, path, gain_db=0.0, song=None):
         """Keep exactly one song waiting behind the current one, so mpv moves on to it with no gap."""
         self.cmd('playlist-clear')                       # clears everything except the song now playing
         self.loadfile(path, 'append', self._opts(0, gain_db))
@@ -176,6 +179,42 @@ class Mpv:
 
     def pause(self, on): self.cmd('set_property', 'pause', bool(on))
     def stop(self): self.cmd('stop')
+
+
+class DevicePlayer:
+    """Stands in for Mpv when a screen's browser makes the sound. The page plays the file; the server keeps the clock, the queue and what is
+    playing. Each song gets a new `gen`, so a page can tell a new song from the same one, and an "ended" report that is late is ignored."""
+
+    def __init__(self):
+        self.gen, self.cur, self.next, self.paused, self.duration = 0, None, None, False, 0.0
+        self._base, self._t0 = 0.0, time.monotonic()
+
+    @property
+    def elapsed(self):
+        return self._base if self.paused or self.cur is None else self._base + (time.monotonic() - self._t0)
+
+    @elapsed.setter
+    def elapsed(self, v): self._base, self._t0 = v, time.monotonic()
+
+    def play(self, path, lead_in_ms=0, gain_db=0.0, song=None, start=0.0):
+        self.gen += 1
+        sid = song.get('id') if song else None
+        self.cur = {'id': sid, 'gain_db': gain_db, 'lead_ms': lead_in_ms, 'start': start}
+        self.duration = ((song or {}).get('duration') or 0.0) + lead_in_ms / 1000
+        self.paused = False; self.elapsed = start
+
+    def reissue(self):
+        """Another screen took over the sound: the song carries on from where it is."""
+        if self.cur: self.cur = {**self.cur, 'start': self.elapsed, 'lead_ms': 0}; self.gen += 1
+
+    def queue_next(self, path, gain_db=0.0, song=None): self.next = {'id': song.get('id') if song else None, 'gain_db': gain_db}
+    def clear_next(self): self.next = None
+
+    def pause(self, on):
+        if on and not self.paused: self._base, self.paused = self.elapsed, True
+        elif not on and self.paused: self.paused, self._t0 = False, time.monotonic()
+
+    def stop(self): self.gen += 1; self.cur = self.next = None; self.paused = False; self._base = 0.0
 
 
 class Jukebox:
@@ -189,9 +228,23 @@ class Jukebox:
         self.eighty = threading.Lock()                    # one 86 at a time
         self.last86 = None                                # the song just 86'd: the only one the block question may be about
         self.recent, self.last_pick, self.last_end, self.pause_timer = [], 0.0, 0.0, None
+        self._saved_output = None
         self._load_deck(self.deck_id)
         self._restore()
-        self.mpv = Mpv(self.on_end)
+        self._mpv, self.device = None, DevicePlayer()
+        self.player_id, self.player_seen = None, 0.0     # the screen that plays the sound, when the output is "device"
+        want = self._saved_output or OUTPUT or 'server'
+        if want == 'server' and not shutil.which('mpv'): want = 'device'; log('no mpv on this computer: the sound is made by a screen')
+        self.output = want if want in ('server', 'device') else 'server'
+        if self.output == 'server': self._server()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    @property
+    def mpv(self): return self.device if self.output == 'device' else self._server()
+
+    def _server(self):
+        if self._mpv is None: self._mpv = Mpv(self.on_end)
+        return self._mpv
 
     # ---- saved state and play log ------------------------------------------------------------------------------------
     def _persist(self):
@@ -199,7 +252,7 @@ class Jukebox:
         try:
             os.makedirs(STATE_DIR, exist_ok=True)
             tmp = STATE_FILE + '.tmp'
-            with open(tmp, 'w', encoding='utf-8') as f: json.dump({'deck': self.deck_id, 'queue': self.queue, 'recent': self.recent}, f)
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump({'deck': self.deck_id, 'queue': self.queue, 'recent': self.recent, 'output': self.output}, f)
             os.replace(tmp, STATE_FILE)
         except OSError as e: log('could not save state:', e)
 
@@ -210,6 +263,7 @@ class Jukebox:
         if any(d['id'] == st.get('deck') for d in self.index['decks']): self._load_deck(st['deck'])
         self.queue = [q for q in st.get('queue', []) if isinstance(q, dict) and q.get('path')][:MAX_WAIT]
         self.recent = [tuple(r) for r in st.get('recent', [])][-RECENT_KEEP:]
+        self._saved_output = st.get('output')
         log('restored: deck', self.deck_id, '| queue', len(self.queue), '| recent', len(self.recent))
 
     def _log(self, event, song):
@@ -238,7 +292,7 @@ class Jukebox:
                 if self.queue and self.queue[0] is nxt: self.queue.pop(0)
                 nxt = None
             self.preload = nxt
-            if nxt: self.mpv.queue_next(nxt['path'], self.gain_for(nxt.get('rel', '')))
+            if nxt: self.mpv.queue_next(nxt['path'], self.gain_for(nxt.get('rel', '')), song=nxt)
             else: self.mpv.clear_next()
 
     def advance(self):
@@ -257,7 +311,7 @@ class Jukebox:
         with self.lock:
             if self.now is song and not self.paused and self.mpv.elapsed < 0.5:
                 log('gapless hand-over did not start; playing', song['code'], 'directly')
-                self.mpv.play(song['path'], 0, self.gain_for(song.get('rel', '')))
+                self.mpv.play(song['path'], 0, self.gain_for(song.get('rel', '')), song=song)
                 self.refresh_preload(force=True)
 
     # ---- loudness leveling -------------------------------------------------------------------------------------------
@@ -378,7 +432,7 @@ class Jukebox:
             gain = self.gain_for(nxt.get('rel', ''))
             log('playing', nxt['code'], 'RANDOM' if nxt.get('random') else '', nxt['artist'], '-', nxt['title'],
                 f'(lead-in {self.lead} ms)' if self.lead else '', f'(gain {gain:+.1f} dB)' if abs(gain) >= 0.1 else '')
-            self.mpv.play(nxt['path'], self.lead, gain)
+            self.mpv.play(nxt['path'], self.lead, gain, song=nxt)
             self._log('play', nxt)
             self.refresh_preload(force=True); self._persist()
 
@@ -388,7 +442,7 @@ class Jukebox:
             if reason == 'error': log('mpv could not play it:', err)
             with self.lock:
                 self.last_end = time.monotonic()
-                if reason == 'eof' and self.now and self.preload is not None: self.advance()    # mpv moved on by itself
+                if reason == 'eof' and self.now and self.preload is not None and self.output == 'server': self.advance()    # mpv moved on by itself
                 else: self.play_next()
         elif reason == 'restart':
             with self.lock:
@@ -480,13 +534,76 @@ class Jukebox:
             log('deck ->', deck_id)
             return True, f"Loaded: {self.deck['name']}"
 
+    # ---- sound from a screen ------------------------------------------------------------------------------------------
+    def set_output(self, mode, pid=''):
+        """Choose where the sound comes out: "server" (this computer's player) or "device" (the screen with this id). A song playing is handed
+        over at the same place."""
+        with self.lock:
+            if mode not in ('server', 'device'): return False, 'No such output'
+            if mode == 'server' and not shutil.which('mpv'): return False, 'This computer has no player (mpv) installed.'
+            if mode == 'device':
+                if not (pid and re.fullmatch(r'[A-Za-z0-9]{6,40}', pid)): return False, 'Which screen should play?'
+                took_over = self.output == 'device' and self.player_id != pid
+                self.player_id, self.player_seen = pid, time.monotonic()
+                if self.output == 'device':
+                    if took_over and self.now: self.device.reissue()
+                    return True, 'This screen plays the sound'
+            elif self.output == 'server': return True, 'The sound comes from the computer'
+            old, pos = self.mpv, self.mpv.elapsed
+            old.stop()
+            self.output = mode
+            if self.now:
+                song, new = self.now, self.mpv
+                new.play(song['path'], 0, self.gain_for(song.get('rel', '')), song=song, start=pos)
+                if self.paused: new.pause(True)
+            self.refresh_preload(force=True); self._persist()
+            log('sound output ->', mode, '(screen ' + self.player_id + ')' if mode == 'device' else '')
+            return True, 'This screen plays the sound' if mode == 'device' else 'The sound comes from the computer'
+
+    def seen(self, pid):
+        """The playing screen asks for the state about every second and a half: that is how we know it is still there."""
+        if pid and pid == self.player_id: self.player_seen = time.monotonic()
+
+    def _watch(self):
+        while True:
+            time.sleep(5)
+            with self.lock:
+                if self.output == 'device' and self.now and not self.paused and time.monotonic() - self.player_seen > 25:
+                    log('no screen is playing the sound: paused')
+                    self.paused = True; self.device.pause(True)
+
+    def device_ended(self, gen, failed=False):
+        """The playing screen says its song ended (or could not be played). Only the current song counts."""
+        with self.lock:
+            if self.output != 'device' or gen != self.device.gen or not self.now: return False, 'Not the song now playing'
+            if failed: log('the screen could not play it:', self.now.get('artist'), '-', self.now.get('title'))
+            self.last_end = time.monotonic()
+            self.play_next()
+            return True, ''
+
+    def audio_path(self, sid):
+        """The file of a song that is playing, waiting or queued, by its id; nothing else can be fetched."""
+        with self.lock:
+            for sg in (self.now, self.preload, *self.queue):
+                if sg and sg.get('id') is not None and str(sg['id']) == sid and os.path.isfile(sg['path']): return sg['path']
+        return None
+
     def state(self):
         with self.lock:
             self.maybe_reload()
             pub = lambda s: {k: s[k] for k in ('code', 'deck', 'title', 'artist') if k in s} | ({'random': True} if s.get('random') else {})
             return {'deck': self.deck_id, 'stamp': self.stamp[:8], 'deckName': self.deck['name'], 'queue': [pub(q) for q in self.queue],
                     'now': pub(self.now) if self.now else None, 'paused': self.paused, 'party': self.party,
-                    'elapsed': round(self.mpv.elapsed, 1), 'duration': round(self.mpv.duration, 1), 'maxWait': MAX_WAIT}
+                    'elapsed': round(self.mpv.elapsed, 1), 'duration': round(self.mpv.duration, 1), 'maxWait': MAX_WAIT,
+                    'output': self.output, 'canServer': bool(shutil.which('mpv'))} | self._device_state()
+
+    def _device_state(self):
+        if self.output != 'device': return {}
+        out, c = {'player': self.player_id}, self.device.cur
+        if self.now and c:
+            out['play'] = {'gen': self.device.gen, 'id': c['id'], 'gainDb': round(c['gain_db'], 2), 'leadMs': c['lead_ms'], 'startAt': round(c['start'], 2),
+                           'next': self.device.next and self.device.next['id']}
+        return out
 
 
 JB = None
@@ -499,7 +616,8 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         if '/api/state' not in str(args[0] if args else ''): log(self.address_string(), fmt % args)
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-cache'); super().end_headers()
+        if not getattr(self, 'own_cache', False): self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
     def list_directory(self, path): self.send_error(404)
     def translate_path(self, path):
         clean = path.split('?')[0].split('#')[0]
@@ -511,6 +629,38 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body)))
         self.end_headers(); self.wfile.write(body)
 
+    AUDIO_TYPES = {'.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.aif': 'audio/aiff',
+                   '.aiff': 'audio/aiff', '.ogg': 'audio/ogg', '.opus': 'audio/ogg'}
+
+    def send_audio(self, sid):
+        """A song's file for a screen that plays the sound, with byte ranges so it can start part way. Only songs that are playing, next or
+        queued can be fetched."""
+        path = JB.audio_path(sid) if JB else None
+        if not path: return self.send_error(404)
+        size = os.path.getsize(path); start, end, code = 0, size - 1, 200
+        m = re.fullmatch(r'bytes=(\d*)-(\d*)', (self.headers.get('Range') or '').strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1): start, end = int(m.group(1)), (int(m.group(2)) if m.group(2) else size - 1)
+            else: start = max(0, size - int(m.group(2)))
+            if start >= size or end < start:
+                self.send_response(416); self.send_header('Content-Range', f'bytes */{size}'); self.send_header('Content-Length', '0'); return self.end_headers()
+            end, code = min(end, size - 1), 206
+        self.own_cache = True
+        self.send_response(code)
+        self.send_header('Content-Type', self.AUDIO_TYPES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream'))
+        self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(end - start + 1))
+        self.send_header('Cache-Control', 'private, max-age=3600')
+        if code == 206: self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+        self.end_headers()
+        try:
+            with open(path, 'rb') as f:
+                f.seek(start); left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(65536, left))
+                    if not chunk: break
+                    self.wfile.write(chunk); left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError): pass            # the browser stopped asking: it seeked or moved on
+
     def host_ok(self):
         if HOST.allowed(self.headers.get('X-Host-Token', '')): return True
         self.send_json({'ok': False, 'msg': 'Host sign-in needed.'}, 401)
@@ -518,7 +668,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split('?')[0]
-        if p == '/api/state': return self.send_json(JB.state() if JB else {'setup': True})      # no music or decks yet: the page goes to the setup
+        if p.startswith('/api/audio/'): return self.send_audio(p[len('/api/audio/'):])
+        if p == '/api/state':
+            if JB: JB.seen(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('pid', [''])[0])
+            return self.send_json(JB.state() if JB else {'setup': True})      # no music or decks yet: the page goes to the setup
         if p == '/api/setup/status': return self.send_json(HOST.setup_status()[1])
         if p.startswith('/api/host/'):
             if not self.host_ok(): return
@@ -560,6 +713,10 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == '/api/86': ok, msg = JB.eighty_six(str(body.get('code', '')).upper(), str(body.get('deck', '')), str(body.get('title', '')))
         elif p == '/api/block': ok, msg = JB.block(str(body.get('kind', '')))
         elif p == '/api/deck': ok, msg = JB.set_deck(str(body.get('id', '')))
+        elif p == '/api/output': ok, msg = JB.set_output(str(body.get('mode', '')), str(body.get('pid', '')))
+        elif p in ('/api/device/ended', '/api/device/error'):
+            try: ok, msg = JB.device_ended(int(body.get('gen')), failed=p.endswith('error'))
+            except (TypeError, ValueError): ok, msg = False, 'Bad request'
         else: return self.send_error(404)
         self.send_json({'ok': ok, 'msg': msg, 'state': JB.state()})
 
