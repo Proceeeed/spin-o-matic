@@ -1,0 +1,25 @@
+# Spin-O-Matic with Docker. Copy this file, change the three paths marked CHANGE, then:   docker compose up -d
+# Open http://<this computer>:8877/ from any screen on your network; the first visit walks you through setup.
+services:
+  spin-o-matic:
+    image: spin-o-matic            # built with: docker build -t spin-o-matic .
+    build: .
+    init: true                     # cleans up the player and loudness processes it starts
+    restart: unless-stopped
+    ports:
+      - "8877:8877"
+    volumes:
+      - /path/to/your/music:/music:ro                                        # CHANGE: the folder Navidrome reads (read only)
+      - /path/to/navidrome/data:/navidrome:ro                                # CHANGE: the folder holding navidrome.db (read only)
+      - ${XDG_RUNTIME_DIR:-/run/user/1000}/pipewire-0:/pipewire/pipewire-0   # CHANGE only if your sound server is not PipeWire (see README)
+      - spin-o-matic-data:/app/jukebox/data                                  # decks and play history, built from your library
+      - spin-o-matic-settings:/app/jukebox/personal                          # your PIN, keys and own decks
+    environment:
+      # JUKEBOX_AO: pulse                       # only if you use PulseAudio instead of PipeWire (see README)
+      # JUKEBOX_AUDIO_DEVICE: auto              # or a device from: docker compose run --rm --entrypoint mpv spin-o-matic --audio-device=help
+      JUKEBOX_PORT: "8877"
+    # Runs as user 1000, the usual first user on Linux. If yours differs (id -u), uncomment and use your numbers:
+    # user: "1001:1001"
+volumes:
+  spin-o-matic-data:
+  spin-o-matic-settings:

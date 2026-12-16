@@ -19,7 +19,7 @@ import config, recipe as R, blocklist
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
 DECKS, TRACKS = os.path.join(JUKE, 'data', 'decks'), os.path.join(JUKE, 'data', 'tracks')
-ENV_FILE = os.path.join(os.path.dirname(JUKE), '.env')
+ENV_FILE = config.env_file()
 PIN_MIN = 4
 
 

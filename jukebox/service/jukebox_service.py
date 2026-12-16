@@ -60,7 +60,7 @@ IDLE_GAP = 20          # seconds of quiet after which the next song gets the lea
 def load_env():
     env = {}
     try:
-        for line in open(os.path.join(REPO, '.env'), encoding='utf-8'):
+        for line in open(os.environ.get('JUKEBOX_ENV_FILE') or os.path.join(REPO, '.env'), encoding='utf-8'):
             line = line.strip()
             if line and not line.startswith('#') and '=' in line:
                 k, v = line.split('=', 1)

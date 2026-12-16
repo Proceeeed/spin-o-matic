@@ -13,7 +13,7 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
   personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it
 
-Paths and keys come from the environment or the repo's .env. JUKEBOX_PERSONAL_DIR points somewhere else for personal/
+Paths and keys come from the environment or the repo's .env (JUKEBOX_ENV_FILE names another file). JUKEBOX_PERSONAL_DIR points somewhere else for personal/
 (a folder that does not exist gives the plain shared defaults).
 """
 import glob, json, os
@@ -23,10 +23,15 @@ JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 
 
+def env_file():
+    """Where the keys and paths live: the repo's .env, or the file JUKEBOX_ENV_FILE names (a container keeps it in its saved settings folder)."""
+    return os.environ.get('JUKEBOX_ENV_FILE') or os.path.join(REPO, '.env')
+
+
 def env(key, default=''):
     if os.environ.get(key): return os.environ[key]
     try:
-        with open(os.path.join(REPO, '.env'), encoding='utf-8') as f:
+        with open(env_file(), encoding='utf-8') as f:
             for line in f:
                 if line.startswith(key + '='): return line.split('=', 1)[1].strip().strip('"\'') or default
     except FileNotFoundError:

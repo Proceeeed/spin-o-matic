@@ -22,6 +22,34 @@ This is an early release. Setup happens mostly in a web page, but you start the 
   page tells you in plain words whether your library is big enough, before anything long runs.
 
 ## Install
+There are two ways: **Docker** (a download that needs no Python, and the easiest on a NAS or home server) and **a plain install** on Linux.
+
+### With Docker (Linux)
+1. Get `docker-compose.yml` and `Dockerfile` (clone this repository, or download them), then build the image once:
+   `docker build -t spin-o-matic .`
+2. In `docker-compose.yml`, change the three lines marked CHANGE: the folder Navidrome reads, the folder holding Navidrome's `navidrome.db`
+   (both are mounted read-only), and, only if you do not use PipeWire, the sound line (below).
+3. `docker compose up -d`, then open `http://<the computer's address>:8877`. The setup page does the rest: the music and database are already
+   in place, so it asks for a host PIN, an optional ListenBrainz token, and builds your first deck.
+
+**Docker ignores `ufw`.** A port that Docker publishes is open to your whole network even when a `ufw` firewall says otherwise, and the
+jukebox has no login for guests by design. To keep it to one computer, change the compose line to `"127.0.0.1:8877:8877"`. Do not publish it
+to the internet.
+
+Your decks, play history, PIN and keys live in two Docker volumes, so rebuilding or updating the image keeps them.
+
+**Sound.** The container plays through the computer's sound server, so it needs one on the same machine.
+- **PipeWire** (most current Linux desktops): nothing to change. The compose file shares your user's PipeWire socket.
+- **PulseAudio:** replace the PipeWire line with `${XDG_RUNTIME_DIR:-/run/user/1000}/pulse/native:/pulse/native`, and add the setting
+  `JUKEBOX_AO: pulse` under `environment:`.
+- **A speaker or output other than the default:** add `JUKEBOX_AUDIO_DEVICE` under `environment:` (see `.env.example`).
+- **Your user is not number 1000** (`id -u`): uncomment the `user:` line in the compose file with your numbers.
+
+**On a Mac or Windows,** Docker Desktop runs containers in a hidden virtual machine with no route to the sound hardware, so the container
+starts and shows the jukebox, but cannot make sound. Playing in the browser's own device is planned, not built. Until then, use a Linux computer
+or a small Linux box for the playback, and use any screen, including a Mac, to pick the songs.
+
+### A plain install on Linux
 1. Get the code and start the service, so it also starts with the computer:
    ```
    git clone https://github.com/Proceeeed/spin-o-matic.git ~/spin-o-matic
