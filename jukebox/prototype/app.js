@@ -373,6 +373,7 @@ function applyState(st) {
   if (!st) return;
   seenStamp = st.stamp || '';
   handleSound(st);
+  showLeveling(st.leveling);
   const sig = JSON.stringify([st.deck, st.stamp, st.queue.map((q) => q.deck + q.code), st.now && st.now.deck + st.now.code, st.paused, st.party]);
   if (sig === lastSig) return;                          // nothing changed: leave the ticker (and its scroll) alone
   lastSig = sig;
@@ -441,6 +442,11 @@ function handleSound(st) {
     }
   } else if (was && snd.audio) { snd.audio.pause(); clearTimeout(snd.timer); snd.gen = -1; snd.id = null; }
   showSoundNotice(); showSoundBtn();
+}
+function showLeveling(l) {
+  const n = $('levelNote'); if (!n) return;
+  n.hidden = !l;
+  if (l) n.textContent = `Evening out the volume: ${l.done} of ${l.total} songs. Until it is done, some may play louder or softer.`;
 }
 function showSoundNotice() {
   const n = $('soundNotice'); if (!n) return;

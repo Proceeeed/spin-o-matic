@@ -86,6 +86,8 @@ def main():
         list_decks(ids)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+    if opts.get('no-leveling'):                          # the caller levels the volume in the background instead
+        print('done. The deck is ready; the volume is evened out in the background.'); return
     run(sys.executable, '-I', os.path.join(TOOLS, 'measure_loudness.py'))
     print('done. The playback service picks the new decks up by itself.')
 

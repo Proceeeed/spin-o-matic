@@ -21,12 +21,15 @@
   <p id="loginMsg" class="msg" role="status"></p>
 </main>
 
+<p id="leveling" class="note" role="status" hidden></p>
+
 <main id="setup" class="card" hidden></main>
 
 <main id="app" hidden>
-  <nav class="tabs" id="tabs"><button data-tab="decks" class="on">Decks</button><button data-tab="new">New deck</button><button data-tab="library">Library</button></nav>
+  <nav class="tabs" id="tabs"><button data-tab="decks" class="on">Decks</button><button data-tab="new">New deck</button><button data-tab="library">Library</button><button data-tab="settings">Settings</button></nav>
   <section id="decksView"></section>
   <section id="libraryView" class="card" hidden></section>
+  <section id="settingsView" class="card" hidden></section>
   <section id="wizard" hidden>
     <ol class="steps" id="steps"></ol>
     <div class="panel" id="panel"></div>

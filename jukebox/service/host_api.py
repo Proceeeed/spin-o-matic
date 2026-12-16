@@ -14,7 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 sys.path.insert(0, TOOLS)
-import config, recipe as R, blocklist
+import config
+import measure_loudness, recipe as R, blocklist
 
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -55,6 +56,38 @@ def run_tool(args, stdin=None, timeout=600):
     out = p.stdout.strip()
     try: return json.loads(out), p.stderr[-400:]
     except ValueError: return None, (p.stderr or out)[-400:]
+
+
+def check_token(token):
+    """True or False as ListenBrainz says; None if it could not be asked."""
+    try:
+        req = urllib.request.Request('https://api.listenbrainz.org/1/validate-token', headers={'Authorization': 'Token ' + token, 'User-Agent': 'SpinOMatic/0.1'})
+        with urllib.request.urlopen(req, timeout=15) as r: return bool(json.load(r).get('valid'))
+    except Exception: return None
+
+
+TOKEN_SHAPE = re.compile(r'[A-Za-z0-9-]{20,64}')
+BAD_TOKEN = 'ListenBrainz says that token is not valid. Copy it again from listenbrainz.org, Settings.'
+
+
+def fixed_outside():
+    """Settings given as environment variables (a container's compose file, a service unit) win over the saved file, so the page cannot change them."""
+    return [k for k in ('MUSIC_PATH', 'NAVIDROME_DB', 'LISTENBRAINZ_TOKEN') if os.environ.get(k)]
+
+
+def leveling():
+    """How far the background volume leveling has got, or None when it is not running."""
+    return measure_loudness.progress()
+
+
+def start_leveling():
+    """Measure whatever the decks use and has no measurement yet, quietly, at low priority. Safe to call often: it takes a moment when
+    there is nothing to do, and only one runs at a time."""
+    cmd = [sys.executable, '-I', os.path.join(TOOLS, 'measure_loudness.py'), '--jobs=2']
+    if shutil.which('nice'): cmd = ['nice', '-n', '10'] + cmd
+    if not config.env('MUSIC_PATH'): return
+    proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.DEVNULL)
+    threading.Thread(target=proc.wait, daemon=True).start()
 
 
 class Host:
@@ -117,16 +150,14 @@ class Host:
             if not songs: problems.append('That Navidrome database has no songs yet. Let Navidrome finish scanning the music, then try again.')
         except (OSError, sqlite3.Error): problems.append('That is not a Navidrome database. It is a file called navidrome.db inside Navidrome\'s data folder.')
         token = str(lb_token or '').strip()
-        if token and not re.fullmatch(r'[A-Za-z0-9-]{20,64}', token): problems.append('That does not look like a ListenBrainz token (letters, digits and dashes).')
+        if token and not TOKEN_SHAPE.fullmatch(token): problems.append('That does not look like a ListenBrainz token (letters, digits and dashes).')
         if problems: return 400, {'ok': False, 'problems': problems}
         updates = {'MUSIC_PATH': music, 'NAVIDROME_DB': db}
         checked = None
         if token:
-            try:
-                req = urllib.request.Request('https://api.listenbrainz.org/1/validate-token', headers={'Authorization': 'Token ' + token, 'User-Agent': 'SpinOMatic/0.1'})
-                with urllib.request.urlopen(req, timeout=15) as r: checked = bool(json.load(r).get('valid'))
-            except Exception: notes.append('Could not reach ListenBrainz to check the token, so it was saved unchecked.')
-            if checked is False: return 400, {'ok': False, 'problems': ['ListenBrainz says that token is not valid. Copy it again from listenbrainz.org, Settings.']}
+            checked = check_token(token)
+            if checked is None: notes.append('Could not reach ListenBrainz to check the token, so it was saved unchecked.')
+            if checked is False: return 400, {'ok': False, 'problems': [BAD_TOKEN]}
             updates['LISTENBRAINZ_TOKEN'] = token
         write_env(updates)
         return 200, {'ok': True, 'songs': songs, 'token_checked': checked, 'notes': notes}
@@ -148,7 +179,7 @@ class Host:
         """Setup is done: start again, so the playback service comes up with the music and decks."""
         if not os.path.exists(os.path.join(DECKS, 'index.json')): return 409, {'ok': False, 'msg': 'There is no deck yet. Build the first deck first.'}
         if not shutil.which('mpv'): return 409, {'ok': False, 'msg': 'The music player mpv is not installed on this computer. Install it, then try again.'}
-        threading.Timer(1.0, lambda: os.execv(sys.executable, [sys.executable, '-I', os.path.abspath(sys.argv[0])] + sys.argv[1:])).start()
+        self.restart()
         return 200, {'ok': True, 'msg': 'Starting the jukebox.'}
 
     # ---- the library's health and the account ---------------------------------------------------------------------------
@@ -181,6 +212,61 @@ class Host:
             name = names[name.lower()]
         write_settings({'navidrome_user': name})
         return 200, {'ok': True, 'account': name}
+
+    # ---- the Settings page ---------------------------------------------------------------------------------------------
+    def settings_view(self):
+        """What the Settings page shows. The token is never sent back, only whether there is one."""
+        out, _ = run_tool([os.path.join(TOOLS, 'builder_api.py'), 'accounts'], timeout=60)
+        return 200, {'ok': True, 'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'music_path': config.env('MUSIC_PATH'), 'navidrome_db': config.navidrome_db(),
+                     'accounts': (out or {}).get('accounts', []), 'account': config.navidrome_user() or '',
+                     'keep_christmas_off': bool(config.skip_genres()), 'fixed': fixed_outside()}
+
+    def set_token(self, token):
+        """Save a ListenBrainz token, or remove it ("")."""
+        if 'LISTENBRAINZ_TOKEN' in fixed_outside(): return 409, {'ok': False, 'msg': 'The token is set outside the jukebox (an environment variable), so change it there.'}
+        token = str(token or '').strip()
+        if not token:
+            write_env({'LISTENBRAINZ_TOKEN': ''})
+            return 200, {'ok': True, 'msg': 'Removed. Decks rank by your own plays and ratings.'}
+        if not TOKEN_SHAPE.fullmatch(token): return 400, {'ok': False, 'msg': 'That does not look like a ListenBrainz token (letters, digits and dashes).'}
+        checked = check_token(token)
+        if checked is False: return 400, {'ok': False, 'msg': BAD_TOKEN}
+        write_env({'LISTENBRAINZ_TOKEN': token})
+        return 200, {'ok': True, 'msg': 'Saved. Rebuild a deck to use it.' if checked else 'Saved, but ListenBrainz could not be reached to check it.'}
+
+    def test_token(self, token):
+        """Ask ListenBrainz about the token typed in, or about the saved one."""
+        token = str(token or '').strip() or config.env('LISTENBRAINZ_TOKEN')
+        if not token: return 400, {'ok': False, 'msg': 'There is no token to test.'}
+        if not TOKEN_SHAPE.fullmatch(token): return 400, {'ok': False, 'msg': 'That does not look like a ListenBrainz token.'}
+        checked = check_token(token)
+        msg = 'ListenBrainz accepts it.' if checked else BAD_TOKEN if checked is False else 'Could not reach ListenBrainz. Check the internet connection.'
+        return 200, {'ok': bool(checked), 'msg': msg}
+
+    def set_paths(self, music_path, db_path):
+        """Point at another music folder or database. The player reads them when it starts, so the jukebox restarts."""
+        if {'MUSIC_PATH', 'NAVIDROME_DB'} & set(fixed_outside()):
+            return 409, {'ok': False, 'msg': 'These are set outside the jukebox (in Docker, by the compose file), so change them there.'}
+        if any(c in str(music_path) + str(db_path) for c in '\r\n'): return 400, {'ok': False, 'msg': 'A path cannot hold a line break.'}
+        with self.lock:
+            if self.job['state'] == 'running': return 409, {'ok': False, 'msg': 'A build is running. Wait for it to finish.'}
+        code, out = self.setup_save(music_path, db_path, '')
+        if code != 200: return code, {'ok': False, 'msg': ' '.join(out['problems'])}
+        self.restart()
+        return 200, {'ok': True, 'msg': 'Saved. The jukebox is restarting.'}
+
+    def set_pin(self, current, new):
+        """Change the host PIN. Needs the present one, and signs every other session out."""
+        code, out = self.login(str(current or ''))                  # counts wrong tries and locks, as signing in does
+        if code != 200: return code, {'ok': False, 'msg': 'The present PIN is wrong.' if code == 403 else out['msg']}
+        new = str(new or '').strip()
+        if len(new) < PIN_MIN or len(new) > 32: return 400, {'ok': False, 'msg': f'The new PIN needs at least {PIN_MIN} characters.'}
+        write_settings({'host_pin': new})
+        with self.lock: self.tokens = {}
+        return 200, {'ok': True, 'msg': 'The PIN is changed.', 'token': self.login(new)[1]['token']}
+
+    def restart(self):
+        threading.Timer(1.0, lambda: os.execv(sys.executable, [sys.executable, '-I', os.path.abspath(sys.argv[0])] + sys.argv[1:])).start()
 
     # ---- the library and a preview ------------------------------------------------------------------------------------
     def sources(self):
@@ -272,11 +358,11 @@ class Host:
 
     def _start(self, rid, lookup, recipe_file, quick=False, allow_missing=False):
         """Start refresh_deck.py in the background. The caller holds the lock."""
-        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid, '--no-leveling'] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
                     'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
-                               else 'A minute or two: it builds the deck, finds each song\'s file and measures loudness.')}
+                               else 'A minute or two: it builds the deck and finds each song\'s file.')}
         threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
 
     def _watch(self, proc):
@@ -294,13 +380,14 @@ class Host:
                 except OSError: pass
         try: self.reload_index()
         except Exception: pass
+        if code == 0: start_leveling()
 
     def status(self):
         with self.lock:
             j = {k: v for k, v in self.job.items() if k != 'recipe_file'}
             j['lines'] = j['lines'][-30:]
             if 'started' in j: j['seconds'] = int(j.get('ended', time.time()) - j['started'])
-            return 200, {'ok': True, **j}
+            return 200, {'ok': True, **j, 'leveling': leveling()}
 
     # ---- deleting -----------------------------------------------------------------------------------------------------
     def delete(self, deck_id):

@@ -354,3 +354,6 @@ body.lit .lamp .frost { box-shadow: 0 0 0 2px #b9c1c8, 0 0 0 3px #3a4047, 0 0 26
 #soundNotice { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 60; max-width: 80vw; padding: 12px 22px; border: 2px solid #e9edf0; border-radius: 10px;
   background: #1b1d1f; color: #ffd36b; font: 700 14px/1.2 var(--font-strip); letter-spacing: .12em; text-align: center; cursor: pointer; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
 #soundNotice[hidden] { display: none; }
+
+.admin-note { margin: 0; padding: 8px 14px; text-align: center; font: 600 13px/1.35 var(--font-strip); letter-spacing: .04em; opacity: .8; }
+.admin-note[hidden] { display: none; }

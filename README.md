@@ -44,7 +44,7 @@ jukebox. Later, the Library tab shows the same look, plus the genres and the set
 There are two ways: **Docker** (a download that needs no Python, and the easiest on a NAS or home server) and **a plain install** on Linux.
 
 ### With Docker (Linux)
-1. Get `docker-compose.yml` and `Dockerfile` (clone this repository, or download them), then build the image once:
+1. Get the whole repository (clone it, or download it as a ZIP and unpack it), then in its folder build the image once:
    `docker build -t spin-o-matic .`
 2. In `docker-compose.yml`, change the three lines marked CHANGE: the folder Navidrome reads, the folder holding Navidrome's `navidrome.db`
    (both are mounted read-only), and, only if you do not use PipeWire, the sound line (below).
@@ -64,9 +64,9 @@ Your decks, play history, PIN and keys live in two Docker volumes, so rebuilding
 - **A speaker or output other than the default:** add `JUKEBOX_AUDIO_DEVICE` under `environment:` (see `.env.example`).
 - **Your user is not number 1000** (`id -u`): uncomment the `user:` line in the compose file with your numbers.
 
-**On a Mac or Windows,** Docker Desktop runs containers in a hidden virtual machine with no route to the sound hardware, so the container
-starts and shows the jukebox, but cannot make sound. Playing in the browser's own device is planned, not built. Until then, use a Linux computer
-or a small Linux box for the playback, and use any screen, including a Mac, to pick the songs.
+**On a Mac or Windows,** Docker Desktop runs containers in a hidden virtual machine with no route to the sound hardware, so the computer's own
+speakers stay silent. Play the sound on a screen instead: type `111` and tap the Sound button (see "Sound on the screen itself" below). Installing
+on a Mac or Windows has not been tried yet.
 
 ### A plain install on Linux
 1. Get the code and start the service, so it also starts with the computer:
@@ -84,7 +84,7 @@ or a small Linux box for the playback, and use any screen, including a Mac, to p
 3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
 **How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token, the full build
-of all the included decks 51 minutes, and measuring volume about 15 more. Smaller libraries are quicker, and without a token there is
+of all the included decks 51 minutes, and measuring volume about 15 more. Volume is measured in the background: a deck is ready as soon as it is built, and the builder and the 111 window show how far the measuring has got. Smaller libraries are quicker, and without a token there is
 nothing to look up. You do this once; later builds reuse what was looked up.
 
 **The screen.** Any screen with a web browser works: a tablet, laptop, monitor or TV. It is for landscape screens, from 4:3 (an iPad) to
@@ -116,7 +116,7 @@ python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
 ## What decks leave out
 The Library tab of the builder page (`builder.html`, behind the host PIN) shows all of this for your library.
 - **Not music:** podcasts, video, and genres such as spoken word and sound effects.
-- **Christmas and holiday songs:** kept off the regular decks, and the Holiday deck uses them. A setting (`skip_genres`) and a box on the Library tab.
+- **Christmas and holiday songs:** kept off the regular decks, and the Holiday deck uses them. A setting (`skip_genres`) and a box on the Settings tab.
 - **Blocked songs and artists:** see 86 above.
 - **Songs with no genre or year tag:** only when a deck filters by that tag. The preview says how many were left out and why.
 
@@ -125,6 +125,11 @@ small genre still has a place and none takes more than about 15% of a deck. Song
 40% of your library's songs that have popularity data. Without any popularity data, songs rank by your stars, ratings and plays instead.
 The older fixed list of eleven genre families and fixed listen counts remain available as the `genre_mode` and `popularity_floors` settings
 (see `jukebox/tools/config.py`).
+
+## Settings
+The Settings tab of the builder page (behind the host PIN) holds the ListenBrainz token (add, test or remove it), the music folder and Navidrome
+database, whose stars and plays to use, the Christmas setting and the host PIN. A saved token is never shown again. In Docker the two folders are set in
+the compose file, so the page shows them but cannot change them.
 
 ## Building your own decks
 Open `builder.html` on the jukebox, or press `111` and tap "Build or change decks". It asks for the host PIN, which setup asked you to choose

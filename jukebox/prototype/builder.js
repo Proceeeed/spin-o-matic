@@ -47,8 +47,8 @@ async function start() {
 function showTab(name) {
   [...$('tabs').children].forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   $('progress').hidden = true; clearTimeout(pollTimer);
-  $('decksView').hidden = name !== 'decks'; $('wizard').hidden = name !== 'new'; $('libraryView').hidden = name !== 'library';
-  if (name === 'decks') showDecks(); else if (name === 'library') showLibrary(); else newDeck();
+  $('decksView').hidden = name !== 'decks'; $('wizard').hidden = name !== 'new'; $('libraryView').hidden = name !== 'library'; $('settingsView').hidden = name !== 'settings';
+  if (name === 'decks') showDecks(); else if (name === 'library') showLibrary(); else if (name === 'settings') showSettings(); else newDeck();
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
@@ -398,8 +398,8 @@ function gapRow(label, n, usable, cost) {
   const pct = Math.round(n * 100 / Math.max(1, usable)), lvl = pct >= 25 ? 'bad' : pct >= 5 ? 'warn' : 'ok';
   return `<tr class="lvl-${lvl}"><td>${fmt(n)}</td><td><b>${label}</b> · ${pct}%<br><small>${cost}</small></td></tr>`;
 }
-function healthHtml(d) {
-  const acc = (d.accounts || []).length > 1 || d.account ? `<h3>Whose stars, ratings and plays</h3>
+function healthHtml(d, choose) {                    // choose: setup offers the choices here; later they are on the Settings tab
+  const acc = choose && ((d.accounts || []).length > 1 || d.account) ? `<h3>Whose stars, ratings and plays</h3>
     <p><select id="acct"><option value="">Nobody's (do not use them)</option>${(d.accounts || []).map((a) => `<option ${a === d.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
     <small style="color:var(--dim)"> Navidrome keeps stars, ratings and play counts per account.</small></p><p class="msg" id="acctMsg" role="status"></p>` : '';
   return `<div class="note verdict lvl-${d.verdict}">${VERDICT[d.verdict] || ''}</div>
@@ -414,8 +414,9 @@ function healthHtml(d) {
       ? `Standard decks follow your library's own genres: ${fmt(d.genres_used || 0)} of them, shared out by size so a small genre still gets a place and none takes more than about 15% of a deck. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.`
       : 'This install uses the older fixed list of eleven genre families (the "genre_mode" setting). Songs whose genre fits none of them are left out of standard decks.'}
       ${Object.keys(d.genres_not_music || {}).length ? `<br><small style="color:var(--dim)">${d.genre_mode === 'library' ? 'Kept off as not music' : 'Left out because they fit no family'}: ${Object.entries(d.genres_not_music).map(([g, n]) => `${esc(g)} (${fmt(n)})`).join(', ')}.</small>` : ''}</p>
-    <h3>Left out on purpose</h3><p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
-      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them. Podcasts and video are never used.)</small></p><p class="msg" id="xmasMsg" role="status"></p>
+    <h3>Left out on purpose</h3>${choose ? `<p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
+      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them. Podcasts and video are never used.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
+      : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab. Podcasts and video are never used.</p>`}
     <h3>Your own listening</h3><p>${fmt(d.starred)} starred · ${fmt(d.rated)} rated · ${fmt(d.played)} played. Used by decks ranked by stars or plays.</p>${acc}
     ${(d.notes || []).length ? `<div class="note">${esc(d.notes.join(' '))}</div>` : ''}`;
 }
@@ -439,6 +440,63 @@ async function showLibrary() {
   box.innerHTML = `<h2>The library</h2>${healthHtml(data)}<h3>Blocked from every deck</h3><div id="blockedBox"><small style="color:var(--dim)">Loading…</small></div>`; wireAccount(box);
   showBlocked(box);
 }
+/* ---------- settings ---------- */
+async function showSettings(note) {
+  const box = $('settingsView'); box.innerHTML = '<p>Reading the settings…</p>';
+  const { status, data: c } = await host('config');
+  if (status !== 200 || !c.ok) { box.innerHTML = `<p class="note">${esc(c.msg || 'Could not read the settings.')}</p>`; return; }
+  const fixed = (k) => c.fixed.includes(k), pathsFixed = fixed('MUSIC_PATH') || fixed('NAVIDROME_DB');
+  const outside = '<p class="note">Set outside the jukebox (in Docker, by the compose file). Change it there.</p>';
+  const field = (id, label, type, value, extra) => `<div class="row"><label for="${id}">${label}</label><input type="${type}" id="${id}" value="${esc(value || '')}" autocomplete="off" style="flex:1;min-width:220px" ${extra || ''}></div>`;
+  box.innerHTML = `<h2>Settings</h2>
+    <h3>ListenBrainz</h3>
+    <p>A free token adds what the world listens to when songs are ranked. Sign in at listenbrainz.org, open Settings, and copy your user token.
+      ${c.token_set ? '<b>A token is saved.</b> It is never shown again.' : 'No token is saved.'}</p>
+    ${fixed('LISTENBRAINZ_TOKEN') ? outside : `${field('stToken', 'User token', 'password', '', `placeholder="${c.token_set ? 'saved: paste here to replace it' : 'paste your token'}"`)}
+      <p><button class="btn go" data-st="token">Save</button> <button class="btn" data-st="test">Test</button> ${c.token_set ? '<button class="btn warn" data-st="remove">Remove</button>' : ''}</p>`}
+    <p class="msg" id="mToken" role="status"></p>
+    <h3>Your library</h3>
+    ${field('stMusic', 'Music folder', 'text', c.music_path, pathsFixed ? 'disabled' : '')}
+    ${field('stDb', 'Navidrome database', 'text', c.navidrome_db, pathsFixed ? 'disabled' : '')}
+    ${pathsFixed ? outside : '<p><button class="btn" data-st="paths">Save and restart</button> <small style="color:var(--dim)">This stops any song that is playing.</small></p>'}
+    <p class="msg" id="mPaths" role="status"></p>
+    <div class="row"><label for="stAcct">Stars and plays of</label><select id="stAcct"><option value="">Nobody (do not use them)</option>${c.accounts.map((a) => `<option ${a === c.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>
+    <p class="msg" id="mAcct" role="status"></p>
+    <h3>Christmas and holiday songs</h3>
+    <p><label><input type="checkbox" id="stXmas" ${c.keep_christmas_off ? 'checked' : ''}> Keep them off the regular decks</label></p>
+    <p class="msg" id="mXmas" role="status"></p>
+    <h3>Host PIN</h3>
+    ${field('stPinNow', 'Present PIN', 'password', '', 'inputmode="numeric"')}
+    ${field('stPinNew', 'New PIN', 'password', '', 'inputmode="numeric"')}
+    <p><button class="btn" data-st="pin">Change the PIN</button></p>
+    <p class="msg" id="mPin" role="status"></p>`;
+  if (note) $(note[0]).textContent = note[1];
+  const say = (id, data) => { $(id).textContent = data.msg || (data.ok ? 'Saved.' : 'Could not save.'); };
+  box.querySelectorAll('button[data-st]').forEach((b) => b.addEventListener('click', async () => {
+    const act = b.dataset.st; b.disabled = true;
+    if (act === 'test') say('mToken', (await host('token-test', { token: $('stToken').value })).data);
+    else if (act === 'token' || act === 'remove') {
+      if (act === 'token' && !$('stToken').value.trim()) $('mToken').textContent = 'Paste a token first.';
+      else {
+        const { data } = await host('token', { token: act === 'remove' ? '' : $('stToken').value });
+        if (data.ok) return showSettings(['mToken', data.msg]);
+        say('mToken', data);
+      }
+    } else if (act === 'paths') {
+      const { data } = await host('paths', { music_path: $('stMusic').value, navidrome_db: $('stDb').value });
+      say('mPaths', data);
+      if (data.ok) { sources = null; setTimeout(() => location.reload(), 6000); return; }
+    } else if (act === 'pin') {
+      const { data } = await host('pin', { current: $('stPinNow').value, new: $('stPinNew').value });
+      if (data.ok) { token = data.token; try { sessionStorage.setItem('hostToken', token); } catch (e) { /* not remembered */ } $('stPinNow').value = $('stPinNew').value = ''; }
+      say('mPin', data);
+    }
+    b.disabled = false;
+  }));
+  $('stAcct').addEventListener('change', async () => { say('mAcct', (await host('settings', { navidrome_user: $('stAcct').value })).data); sources = null; });
+  $('stXmas').addEventListener('change', async () => { say('mXmas', (await host('settings', { keep_christmas_off: $('stXmas').checked })).data); sources = null; });
+}
+
 /* Songs and artists someone 86'd and chose to keep off every deck. They come back the next time decks are built. */
 async function showBlocked(box, got) {
   const { data } = got || await host('blocked'), el = box.querySelector('#blockedBox'); if (!el) return;
@@ -498,7 +556,7 @@ async function renderSetup() {
     setupShell('<h2>A look at your library</h2><p>Reading it… a few seconds.</p>');
     const { status, data } = await host('health');
     if (status !== 200 || !data.ok) { setupShell(`<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p><p><button class="btn" id="sback">Back</button></p>`); $('sback').onclick = () => { ss = 'music'; renderSetup(); }; return; }
-    ssHealth = data; setupShell(`<h2>A look at your library</h2>${healthHtml(data)}<p><button class="btn go" id="scont">${i.decks ? 'Continue' : 'Build a first deck'}</button></p>`);
+    ssHealth = data; setupShell(`<h2>A look at your library</h2>${healthHtml(data, true)}<p><button class="btn go" id="scont">${i.decks ? 'Continue' : 'Build a first deck'}</button></p>`);
     wireAccount($('setup'));
     $('scont').onclick = () => { ss = i.decks ? 'done' : 'deck'; renderSetup(); };
   } else if (ss === 'deck') {
@@ -507,14 +565,14 @@ async function renderSetup() {
       <p><button class="btn go" id="sbuild">Build it</button></p><p class="msg" id="sm" role="status"></p><div id="sprog"></div>`);
     $('sbuild').onclick = async () => {
       $('sbuild').disabled = true;
-      const { status, data } = await host('first-deck');
+      const { status, data } = await host('first-deck', {});
       if (status !== 200) { $('sm').textContent = data.msg || 'Could not start the build.'; $('sbuild').disabled = false; return; }
       setupPoll();
     };
   } else {
     setupShell(`<h2>All set</h2><p>The jukebox is ready to start. This restarts it with your music and the deck.</p><p><button class="btn go" id="sgo">Start the jukebox</button></p><p class="msg" id="sm" role="status"></p>`);
     $('sgo').onclick = async () => {
-      const { status, data } = await host('finish');
+      const { status, data } = await host('finish', {});
       if (status !== 200) { $('sm').textContent = data.msg || 'Could not start.'; return; }
       $('sm').textContent = 'Starting…';
       const wait = async () => { const st = await fetch('api/state').then((r) => r.json()).catch(() => null); if (st && !st.setup) location.href = './'; else setTimeout(wait, 1500); };
@@ -534,3 +592,13 @@ async function setupPoll() {
 }
 
 start();
+
+/* ---------- the volume being evened out, in the background ---------- */
+async function levelingWatch() {
+  const data = await fetch('api/leveling').then((r) => r.json()).catch(() => null), l = data && data.leveling;
+  const n = document.getElementById('leveling');
+  n.hidden = !l;
+  if (l) n.textContent = `Evening out the volume in the background: ${l.done} of ${l.total} songs. You can use the jukebox now; until this finishes, some songs may play louder or softer than others.`;
+  setTimeout(levelingWatch, l ? 4000 : 10000);
+}
+levelingWatch();

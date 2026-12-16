@@ -1,4 +1,5 @@
 """Checks for the deck builder's host side (service/host_api.py): PIN, tokens, the lockout. Run from jukebox/:  python3 -I tests/test_host.py"""
+import re
 import os, sys, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'service'))
 import host_api as H
@@ -39,5 +40,17 @@ class Recipes(unittest.TestCase):
         h = H.Host(lambda: 'loaded', lambda: None)
         self.assertEqual(h.delete('../../etc')[0], 400); self.assertEqual(h.delete(None)[0], 400)
         self.assertEqual(h.delete('loaded')[0], 409)
+
+class PageCalls(unittest.TestCase):
+    def test_every_page_call_to_a_post_route_sends_a_body(self):
+        """host(path) with no body is a GET: a button that forgets the body gets "not found" instead of doing its job."""
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+        service = open(os.path.join(root, 'service', 'jukebox_service.py'), encoding='utf-8').read()
+        posts = set(re.findall(r'^\s+POST /api/host/([a-z-]+)', service, re.M))
+        self.assertIn('first-deck', posts)
+        page = open(os.path.join(root, 'prototype', 'builder.js'), encoding='utf-8').read()
+        bare = [p for p in re.findall(r"host\('([a-z-]+)'\)", page) if p in posts]
+        self.assertEqual(bare, [], 'called without a body: ' + ', '.join(bare))
+
 
 if __name__ == '__main__': unittest.main()
