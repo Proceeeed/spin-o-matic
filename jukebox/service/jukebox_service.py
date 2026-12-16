@@ -599,7 +599,8 @@ class Jukebox:
 
     def _device_state(self):
         if self.output != 'device': return {}
-        out, c = {'player': self.player_id}, self.device.cur
+        here = self.player_id if time.monotonic() - self.player_seen <= 25 else None      # gone quiet: every screen offers to take over
+        out, c = {'player': here}, self.device.cur
         if self.now and c:
             out['play'] = {'gen': self.device.gen, 'id': c['id'], 'gainDb': round(c['gain_db'], 2), 'leadMs': c['lead_ms'], 'startAt': round(c['start'], 2),
                            'next': self.device.next and self.device.next['id']}
