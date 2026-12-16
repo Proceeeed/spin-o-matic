@@ -7,8 +7,9 @@ import build_decks as B
 import jukelib as J
 
 
-def song(title, album, year, first=None, collection=False):
-    return {'Name': title, 'Artist': 'Band', 'Album Artist': 'Band', 'Album': album, 'Year': year, 'First': first, 'Collection': collection,
+def song(title, album, year, first=None, collection=False, original=None):
+    return {'Name': title, 'Artist': 'Band', 'Album Artist': 'Band', 'Album': album, 'Year': min(y for y in (year, original) if y), 'First': first,
+            'Collection': collection, 'Original': original, 'Released': year,
             'Genre': 'Rock', 'ArtistMbid': 'm'}
 
 
@@ -31,6 +32,16 @@ class Years(unittest.TestCase):
 
     def test_a_compilation_alone_gives_no_year_when_nothing_is_looked_up(self):
         b = song('In the Evening', 'Remasters', 1990, None, True)
+        B.T = {'1': b}
+        self.assertIsNone(self.year(b))
+
+    def test_a_compilation_that_records_the_original_date_keeps_it(self):
+        b = song('Old Song', 'Greatest Hits', 2004, None, True, original=1975)
+        B.T = {'1': b}
+        self.assertEqual(self.year(b), 1975)
+
+    def test_an_original_date_that_only_repeats_the_release_year_is_not_trusted(self):
+        b = song('Old Song', 'Remasters', 1990, None, True, original=1990)
         B.T = {'1': b}
         self.assertIsNone(self.year(b))
 
