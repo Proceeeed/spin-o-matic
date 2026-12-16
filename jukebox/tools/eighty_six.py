@@ -94,9 +94,25 @@ def write(path, text):
     os.replace(path + '.tmp', path)
 
 
+def install(juke, d, added, measure=True):
+    """Put a changed deck in place: loudness for the newcomers (unless left to the background leveling), then the map, then the deck the map is stamped for."""
+    root = L.music_path()
+    levels = json.load(open(L.OUT)) if measure and os.path.exists(L.OUT) and juke == os.path.abspath(L.JUKE) else None
+    if levels is not None:
+        for track in added:
+            measured = L.measure(os.path.join(root, track['path']))
+            if measured:
+                levels[track['path']] = measured
+        write(L.OUT, json.dumps(levels, indent=0))
+    text = json.dumps(d.deck, ensure_ascii=False, indent=1)
+    d.map['stamp'] = hashlib.sha1(text.encode('utf-8')).hexdigest()
+    write(d.map_file, json.dumps(d.map, ensure_ascii=False, indent=1))
+    write(d.deck_file, text)
+
+
 def eighty_six(juke, deck_id, code, expect, xml, db):
     B.BANNED_FILE = os.path.join(juke, 'data', '86.json')
-    B.BLOCK_FILE = os.path.join(juke, 'data', 'blocked.json')
+    B.BLOCK_FILE = B.sidedb.PATH if os.path.realpath(juke) == os.path.realpath(B.ROOT) else os.path.join(juke, 'data', 'spinomatic.db')
     d = Deck(juke, deck_id, db)
     letter = code.rstrip('0123456789')
     number = int(code[len(letter):])
@@ -139,25 +155,13 @@ def eighty_six(juke, deck_id, code, expect, xml, db):
     record['xmas'] = any(B.is_xmas(B.T[t['id']], d.recipe) for t in (d.map['tracks'].get(c) for c in codes.values())
                          if t and t['id'] in B.T)                      # red and green follows the songs on the strip
 
-    # loudness for the newcomers, then the ban, then the map and the deck it is stamped for
-    root = L.music_path()
-    levels = json.load(open(L.OUT)) if os.path.exists(L.OUT) and juke == os.path.abspath(L.JUKE) else None
-    if levels is not None:
-        for track in added:
-            measured = L.measure(os.path.join(root, track['path']))
-            if measured:
-                levels[track['path']] = measured
-        write(L.OUT, json.dumps(levels, indent=0))
     try:
         banned = json.load(open(B.BANNED_FILE, encoding='utf-8'))
     except FileNotFoundError:
         banned = {}
     banned.setdefault(deck_id, []).append([artist, title])
     write(B.BANNED_FILE, json.dumps(banned, ensure_ascii=False, indent=1))
-    text = json.dumps(d.deck, ensure_ascii=False, indent=1)
-    d.map['stamp'] = hashlib.sha1(text.encode('utf-8')).hexdigest()
-    write(d.map_file, json.dumps(d.map, ensure_ascii=False, indent=1))
-    write(d.deck_file, text)
+    install(juke, d, added)
     J.save_cache()
     new = ' and '.join(f"{t['title']}" for t in added)
     return {'ok': True, 'changed': changed, 'removed': {'artist': artist, 'title': title}, 'msg': f"86'd {title}. Now on: {new}" + ('' if len(added) == 1 else f" ({added[0]['artist']})")}

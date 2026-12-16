@@ -29,6 +29,11 @@ The deck builder (host only, see host_api.py): off until personal/settings.json 
   POST /api/host/token {token}     -> save the ListenBrainz token ("" removes it); token-test asks ListenBrainz about one
   POST /api/host/paths {music_path, navidrome_db} -> use another library, then restart
   POST /api/host/pin {current, new} -> change the host PIN
+  POST /api/host/server {url, user, password, test} -> check or save a Subsonic music server (address "" removes it)
+  GET  /api/host/swaps             -> the filler cards swapped for similar artists
+  POST /api/host/undo-swap {id}    -> put one back
+  POST /api/host/similar {on}      -> improve filler with similar-artist matches (off unless turned on)
+  POST /api/host/write-back {on}    -> send plays to that server (off unless turned on)
   GET  /api/host/sources           -> accounts, playlists with sizes, starred / rated / played counts, tag health
   POST /api/host/preview {recipe}  -> the cards a recipe would give and what it left out; writes nothing
   POST /api/host/build {recipe, lookup}  -> saves the recipe as the host's own and builds it in the background (one build at a time)
@@ -48,7 +53,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import host_api, blocklist
+import host_api, blocklist, sidedb, sqlite3, write_back, similar
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 WEB = os.path.join(JUKE, 'prototype')
@@ -58,6 +63,7 @@ LOUDNESS = os.path.join(JUKE, 'data', 'loudness.json')
 
 # Rules (kept identical to the prototype's stub in prototype/app.js)
 PER_COL, MAX_WAIT, COOLDOWN, REPEAT_GAP, RECENT_KEEP, PAUSE_STOP = 5, 100, 1.5, 15, 40, 5 * 60   # MAX_WAIT is only a safety cap: the queue is effectively unlimited
+QUIET = 300          # seconds without a guest's pick before cards may be swapped
 IDLE_GAP = 20          # seconds of quiet after which the next song gets the lead-in
 
 
@@ -87,7 +93,7 @@ PEAK_CEIL, MAX_BOOST, MAX_CUT = -1.0, 12.0, -24.0     # dBFS ceiling a boosted s
 OUTPUT = CFG.get('JUKEBOX_OUTPUT', '').lower()           # "device": a screen's browser plays the sound; default "server": this computer's player (mpv)
 AO = CFG.get('JUKEBOX_AO', 'pipewire')                  # mpv audio output; "null" for a silent test instance
 STATE_DIR = CFG.get('JUKEBOX_STATE_DIR', os.path.join(JUKE, 'data'))
-STATE_FILE, PLAYLOG = os.path.join(STATE_DIR, 'state.json'), os.path.join(STATE_DIR, 'playlog.jsonl')
+STATE_FILE, PLAYS_DB = os.path.join(STATE_DIR, 'state.json'), sidedb.PATH
 # one socket per port, so a test instance never touches the live player's socket
 SOCK = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'jukebox-mpv.sock' if PORT == 8877 else f'jukebox-mpv-{PORT}.sock')
 
@@ -271,14 +277,21 @@ class Jukebox:
         log('restored: deck', self.deck_id, '| queue', len(self.queue), '| recent', len(self.recent))
 
     def _log(self, event, song):
-        """One line per pick / play / skip in data/playlog.jsonl. The Rebuild feature reads it to find least-played cards."""
+        """One row per pick / play / skip in Spin-O-Matic's own database. The Rebuild feature reads it to find least-played cards."""
         try:
-            os.makedirs(STATE_DIR, exist_ok=True)
             rec = {'ts': int(time.time()), 'event': event, 'deck': song.get('deck'), 'code': song.get('code'), 'id': song.get('id'),
-                   'artist': song.get('artist'), 'title': song.get('title')}
-            if song.get('random'): rec['random'] = True
-            with open(PLAYLOG, 'a', encoding='utf-8') as f: f.write(json.dumps(rec, ensure_ascii=False) + '\n')
-        except OSError as e: log('could not write play log:', e)
+                   'artist': song.get('artist'), 'title': song.get('title'), 'random': bool(song.get('random'))}
+            sidedb.log_play(rec, PLAYS_DB)
+        except (OSError, sqlite3.Error) as e: log('could not write play log:', e)
+
+    def heard(self, song, seconds, duration):
+        """A song that played to its end, or past half (or four minutes) before a skip, counts as a play. It goes to Spin-O-Matic's
+        own database. Only if the host turned on "send plays to the music server" does the server hear of it too."""
+        if not song or not song.get('id') or (duration and seconds < min(duration / 2, 240)): return
+        def record(song=dict(song), when=time.time()):
+            sent = write_back.scrobble(song['id'], when, log)
+            self._log('sent' if sent else 'heard', song)
+        threading.Thread(target=record, daemon=True).start()
 
     # ---- gapless: one song kept waiting in mpv ------------------------------------------------------------------------
     def refresh_preload(self, force=False):
@@ -302,6 +315,7 @@ class Jukebox:
     def advance(self):
         """mpv has already started the waiting song by itself (no gap): catch our bookkeeping up."""
         nxt, self.preload = self.preload, None
+        self.heard(self.now, 1, 0)                        # it played to its end
         if self.queue and self.queue[0] is nxt: self.queue.pop(0)
         self.now, self.mpv.elapsed, self.last_end = nxt, 0.0, time.monotonic()
         self.recent.append((nxt['deck'], nxt['code'])); self.recent = self.recent[-RECENT_KEEP:]
@@ -447,7 +461,9 @@ class Jukebox:
             with self.lock:
                 self.last_end = time.monotonic()
                 if reason == 'eof' and self.now and self.preload is not None and self.output == 'server': self.advance()    # mpv moved on by itself
-                else: self.play_next()
+                else:
+                    if reason == 'eof': self.heard(self.now, 1, 0); self.now = None
+                    self.play_next()
         elif reason == 'restart':
             with self.lock:
                 if self.now and not self.paused: self.play_next()
@@ -457,6 +473,7 @@ class Jukebox:
             if not self.now: return False, 'Nothing is playing'
             log('host skip')
             self._log('skip', self.now)
+            self.heard(self.now, self.mpv.elapsed, self.mpv.duration); self.now = None
             self.play_next()
             return True, 'Skipped'
 
@@ -487,6 +504,52 @@ class Jukebox:
             log('86', deck_id, code, res['msg'])
             self.last86 = {**res.get('removed', {}), 'at': time.time()}
         return True, res['msg']
+
+    # ---- similar-artist matches (off unless the host turns it on) -------------------------------------------------------
+    def tool(self, args, timeout):
+        """Run one of the tools apart from the player; its last line is the answer."""
+        cmd = [sys.executable, '-I', os.path.join(JUKE, 'tools', args[0]), *args[1:]]
+        if shutil.which('nice'): cmd = ['nice', '-n', '10'] + cmd
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ''
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log(args[0], 'failed:', e); return ''
+
+    def quiet(self):
+        """No guest's song is waiting and nobody has picked for a while."""
+        with self.lock: return not self.queue and time.monotonic() - self.last_pick > QUIET
+
+    def released(self, changed):
+        """Cards changed under the player: take the new deck in, and let go of codes that now mean another song. What is queued or
+        playing is a song, not a code, so it plays on."""
+        with self.lock:
+            self.maybe_reload()
+            for q in [*self.queue, self.now]:
+                if q and q['code'] in changed.get(q['deck'], ()): q['deck'] = None
+            self.recent = [x for x in self.recent if x[1] not in changed.get(x[0], ())]
+            self.refresh_preload(force=True); self._persist()
+
+    def improve_round(self, busy):
+        """Look up what is missing, then, at a quiet moment, swap filler cards. `busy` says whether a deck build is running."""
+        if not similar.enabled() or busy(): return
+        self.tool(['similar.py'], 3600)
+        if not self.quiet() or busy() or not self.eighty.acquire(blocking=False): return
+        try: out = self.tool(['improve_deck.py'], 900)
+        finally: self.eighty.release()
+        try: changed = json.loads(out)['changed']
+        except (ValueError, KeyError): return
+        if changed:
+            self.released(changed); host_api.start_leveling()
+            log('similar-artist matches: swapped', {d: len(c) // 2 for d, c in changed.items()}, 'cards')
+
+    def undo_swap(self, swap_id):
+        if not self.eighty.acquire(blocking=False): return False, 'Busy changing a card. Try again in a moment.'
+        try: res = json.loads(self.tool(['improve_deck.py', f'--undo={int(swap_id)}'], 300))
+        except (ValueError, TypeError): return False, 'That did not work.'
+        finally: self.eighty.release()
+        if res['ok']: self.released(res['changed']); host_api.start_leveling()
+        return res['ok'], res['msg']
 
     def block(self, kind):
         """After an 86, the host may keep that song, or its artist, off every deck from now on (from the next build). Only for the song just 86'd."""
@@ -582,6 +645,8 @@ class Jukebox:
             if self.output != 'device' or gen != self.device.gen or not self.now: return False, 'Not the song now playing'
             if failed: log('the screen could not play it:', self.now.get('artist'), '-', self.now.get('title'))
             self.last_end = time.monotonic()
+            if not failed: self.heard(self.now, 1, 0)
+            self.now = None
             self.play_next()
             return True, ''
 
@@ -687,6 +752,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/decks': code, obj = HOST.decks()
             elif p == '/api/host/blocked': code, obj = HOST.blocked()
             elif p == '/api/host/config': code, obj = HOST.settings_view()
+            elif p == '/api/host/swaps': code, obj = HOST.swaps()
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if self.path.startswith('/api/'): return self.send_error(404)
@@ -703,6 +769,12 @@ class Handler(SimpleHTTPRequestHandler):
             if p == '/api/host/login': code, obj = HOST.login(body.get('pin', ''))
             elif not self.host_ok(): return
             elif p == '/api/host/settings': code, obj = HOST.set_skip(bool(body['keep_christmas_off'])) if 'keep_christmas_off' in body else HOST.set_account(body.get('navidrome_user', ''))
+            elif p == '/api/host/server': code, obj = HOST.set_server(body.get('url', ''), body.get('user', ''), body.get('password', ''), save=not body.get('test'), music_path=body.get('music_path', ''))
+            elif p == '/api/host/similar': code, obj = HOST.set_similar(bool(body.get('on')))
+            elif p == '/api/host/undo-swap':
+                ok, msg = JB.undo_swap(body.get('id')) if JB else (False, 'The jukebox is not playing yet.')
+                code, obj = (200 if ok else 409), {'ok': ok, 'msg': msg}
+            elif p == '/api/host/write-back': code, obj = HOST.set_write_back(bool(body.get('on')))
             elif p == '/api/host/token': code, obj = HOST.set_token(body.get('token', ''))
             elif p == '/api/host/token-test': code, obj = HOST.test_token(body.get('token', ''))
             elif p == '/api/host/paths': code, obj = HOST.set_paths(body.get('music_path', ''), body.get('navidrome_db', ''))
@@ -739,6 +811,15 @@ def main():
     if MUSIC and os.path.exists(os.path.join(DECKS, 'index.json')): JB = Jukebox()
     else: log('first run: no music folder or no decks yet. Open the builder page (builder.html) to set up.')
     HOST = host_api.Host(lambda: JB.deck_id if JB else '', JB.reload_index if JB else (lambda: None))
+    if JB:
+        def improver():
+            wait = 60                                     # soon after a start, then hourly, and when something changes
+            while True:
+                HOST.improve_wake.wait(wait); HOST.improve_wake.clear(); wait = 3600
+                time.sleep(10)
+                try: JB.improve_round(lambda: HOST.job.get('state') == 'running')
+                except Exception as e: log('similar-artist matches:', e)
+        threading.Thread(target=improver, daemon=True).start()
     if JB: host_api.start_leveling()            # finish any volume measuring a restart interrupted
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     srv.daemon_threads = True

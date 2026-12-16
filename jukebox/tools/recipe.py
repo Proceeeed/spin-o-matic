@@ -89,6 +89,8 @@ def normalize(raw, label='recipe'):
     cards = r['cards'] = r.get('cards', DEFAULT_CARDS)
     if not isinstance(cards, int) or isinstance(cards, bool) or cards < MIN_CARDS or cards % PAGE_CARDS:
         problems.append(f'"cards" must be a multiple of {PAGE_CARDS} and at least {MIN_CARDS} (one spread of two pages, 40 songs); it is {cards!r}')
+    elif cards > DEFAULT_CARDS:
+        problems.append(f'"cards" can be at most {DEFAULT_CARDS}: that fills every letter on the jukebox; it is {cards}')
     seed = r['seed'] = r.get('seed')
     if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)): problems.append('"seed" must be a whole number')
 

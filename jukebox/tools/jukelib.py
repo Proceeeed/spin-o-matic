@@ -5,7 +5,7 @@ import csv, json, os, plistlib, re, sqlite3, subprocess, sys, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config
-CACHE = os.path.join(HERE, '..', 'data', 'lookup_cache.json')
+import sidedb, sources
 UA = 'SpinOMaticDeckBuilder/0.1 (+https://github.com/Proceeeed/spin-o-matic)'
 
 # Alternate versions. Not excluded: the builder only prefers the plain version when the same song has several.
@@ -159,20 +159,22 @@ def tidy(T):
 
 NOTES = []            # plain-words notes from reading the library (shown by check_library.py)
 
-def _connect(db):
-    return sqlite3.connect(f'file:{os.path.abspath(db)}?mode=ro', uri=True)
+_sources = {}
+def source(db):
+    """The library source: the configured Subsonic server first, else Navidrome's database file."""
+    if db not in _sources: _sources[db] = sources.choose(db)
+    return _sources[db]
 
 def navidrome_users(db):
-    """[(id, user name, display name)] for the Navidrome accounts."""
-    con = _connect(db)
-    try: return con.execute('select id, user_name, name from user order by created_at').fetchall()
-    finally: con.close()
+    """[(id, user name, display name)] for the accounts."""
+    return source(db).users()
 
 def navidrome_account(db):
     """(user id, user name) whose stars, ratings and play counts are read, or (None, '') with a note in NOTES.
     The account is settings.json 'navidrome_user' (matched on user name or display name, ignoring case); with no setting, the
     only account if there is just one."""
     users, want = navidrome_users(db), config.navidrome_user().strip().lower()
+    if source(db).kind == 'subsonic': return users[0][0], users[0][1]            # a server shows one account's listening: the one signed in
     if want:
         for uid, uname, name in users:
             if want in (uname.lower(), (name or '').lower()): return uid, uname
@@ -184,16 +186,8 @@ def navidrome_account(db):
     return None, ''
 
 def navidrome_playlists(db):
-    """{playlist name: {'id', 'owner', 'songs': [song id, ...in playlist order]}} for songs Navidrome still has."""
-    con = _connect(db)
-    try:
-        out = {}
-        for pid, name, owner in con.execute('select p.id, p.name, u.user_name from playlist p left join user u on u.id = p.owner_id order by p.name'):
-            songs = [r[0] for r in con.execute('select t.media_file_id from playlist_tracks t join media_file m on m.id = t.media_file_id '
-                                               'where t.playlist_id = ? and m.missing = 0 order by t.id', (pid,))]
-            out[name] = {'id': pid, 'owner': owner, 'songs': songs}
-        return out
-    finally: con.close()
+    """{playlist name: {'id', 'owner', 'songs': [song id, ...in playlist order]}} for songs the server still has."""
+    return source(db).playlists()
 
 def navidrome_tracks(db):
     """The library as Navidrome sees it, shaped like the iTunes track list the builder works on. Read in place, read-only.
@@ -204,40 +198,29 @@ def navidrome_tracks(db):
     if os.path.exists(ITUNES_GENRES):
         with open(ITUNES_GENRES, encoding='utf-8', newline='') as f:
             was_holiday = {row[0] for row in csv.reader(f) if any(CHRISTMAS.search(x) for x in row[1:])}
-    con = sqlite3.connect(f'file:{os.path.abspath(db)}?mode=ro', uri=True)
-    try:
-        rows = con.execute("select m.id, m.path, m.title, m.artist, m.album_artist, m.album, m.compilation, m.year, "
-                           "m.original_year, m.bit_rate, m.suffix, m.codec, m.tags, m.mbz_recording_id, "
-                           "case when m.compilation then a.mbz_artist_id else aa.mbz_artist_id end, m.track_number from media_file m "
-                           "left join artist a on a.id = m.artist_id left join artist aa on aa.id = m.album_artist_id "
-                           "where m.missing = 0 and m.path like ?", (config.library_prefix() + '%',)).fetchall()
-    finally:
-        con.close()
     T, paths = {}, {}
-    for id_, path, title, artist, aa, album, comp, year, first, rate, suffix, codec, tags, recording, artist_mbid, track in rows:
+    for s in source(db).songs(config.library_prefix()):
+        id_, path, title, artist, aa, album, comp = s['id'], s['path'], s['title'], s['artist'], s['album_artist'], s['album'], s['compilation']
+        year, first, suffix, genres = s['year'], s['original_year'], s['suffix'], s['genres']
         paths[id_] = path
-        tags = json.loads(tags or '{}')
-        genres = [g['value'] for g in tags.get('genre', [])]
-        collection = comp or COLLECTION.search(album or '') or any(x['value'] in ('compilation', 'live') for x in tags.get('releasetype', []))
+        collection = comp or COLLECTION.search(album or '') or any(x in ('compilation', 'live') for x in s['release_types'])
         years = [y for y in (first, year) if y]
         T[id_] = {'Name': title, 'Artist': artist, 'Album Artist': aa, 'Album': album, 'Compilation': bool(comp),
-                  'Genre': genres[0] if genres else '', 'Genres': genres, 'Year': min(years) if years else None, 'Bit Rate': rate,
+                  'Genre': genres[0] if genres else '', 'Genres': genres, 'Year': min(years) if years else None, 'Bit Rate': s['bit_rate'],
                   'Collection': bool(collection), 'Original': first or None, 'Released': year or None,     # the two tagged dates
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
-                  'Kind': KINDS.get(codec, f'{suffix.upper()} audio file'),
-                  'Recording': recording or None, 'ArtistMbid': artist_mbid or None, 'Track': track or None,
+                  'Kind': KINDS.get(s['codec'], f'{suffix.upper()} audio file'),
+                  'Recording': s['recording'], 'ArtistMbid': s['artist_mbid'], 'Track': s['track'],
                   'Holiday': path in was_holiday or any(CHRISTMAS.search(g) for g in genres)}
     uid, _ = navidrome_account(db)
-    con = _connect(db)
-    try:
-        ann = {r[0]: r[1:] for r in con.execute("select item_id, play_count, rating, starred from annotation where item_type = 'media_file' and user_id = ?", (uid,))} if uid else {}
-    finally: con.close()
+    ann = source(db).annotations(uid)
+    here = sidedb.jukebox_plays()                                    # played on this jukebox and not also counted by the server
     imported = config.personal('imported_ratings.json', {})        # {path: stars}: ratings brought in from elsewhere, for songs the account has not rated
     imported_plays = config.personal('imported_plays.json', {})   # {path: plays}: earlier listening (iTunes), added to the account's own
     for id_, t in T.items():
         plays, rating, starred = ann.get(id_, (0, 0, 0))
         t['PlaysImported'] = imported_plays.get(paths.get(id_), 0)
-        t['Plays'], t['Rating'], t['Starred'] = (plays or 0) + t['PlaysImported'], rating or 0, bool(starred)       # this account's own signals; rating is 0 to 5
+        t['Plays'], t['Rating'], t['Starred'] = (plays or 0) + t['PlaysImported'] + here.get(id_, 0), rating or 0, bool(starred)       # this account's own signals; rating is 0 to 5
         t['RatingFrom'] = 'navidrome' if rating else ''
         if not rating and paths.get(id_) in imported: t['Rating'], t['RatingFrom'] = imported[paths[id_]], 'imported'
     tidy(T)
@@ -245,7 +228,7 @@ def navidrome_tracks(db):
 
 def load_library(path):
     """Returns (tracks, must, excluded, ok) from Navidrome's database (a .db path) or an iTunes XML export."""
-    if path.endswith('.db'):
+    if not path.lower().endswith('.xml'):
         lib = {'Tracks': navidrome_tracks(path), 'Playlists': []}
     else:
         with open(path, 'rb') as f: lib = plistlib.load(f)
@@ -266,25 +249,16 @@ def load_library(path):
     return T, must, excl, ok
 
 # ---------- cached lookups ----------
-_cache = None
+_cache, _seen = None, {}
 def cache():
+    """Everything looked up so far, from Spin-O-Matic's own database."""
     global _cache
     if _cache is None:
-        _cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {'artists': {}, 'years': {}}
+        _cache, seen = sidedb.load_lookups()
+        _seen.clear(); _seen.update(seen)
     return _cache
 def save_cache():
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    mine = cache()
-    try:                                     # another build may have saved lookups since this one read the file: keep both
-        with open(CACHE, encoding='utf-8') as f: disk = json.load(f)
-        for part, entries in disk.items():
-            if isinstance(entries, dict) and isinstance(mine.get(part), dict):
-                for k, v in entries.items(): mine[part].setdefault(k, v)
-            else: mine.setdefault(part, entries)
-    except (OSError, ValueError): pass
-    tmp = f'{CACHE}.{os.getpid()}.tmp'       # one name per process, so two builds never move each other's file
-    with open(tmp, 'w', encoding='utf-8') as f: json.dump(mine, f, ensure_ascii=False)
-    os.replace(tmp, CACHE)
+    sidedb.save_lookups(cache(), _seen)
 
 def token():
     return config.env('LISTENBRAINZ_TOKEN')

@@ -15,7 +15,7 @@ JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 sys.path.insert(0, TOOLS)
 import config
-import measure_loudness, recipe as R, blocklist
+import measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb
 
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -70,9 +70,12 @@ TOKEN_SHAPE = re.compile(r'[A-Za-z0-9-]{20,64}')
 BAD_TOKEN = 'ListenBrainz says that token is not valid. Copy it again from listenbrainz.org, Settings.'
 
 
+SERVER_KEYS = ('SUBSONIC_URL', 'SUBSONIC_USER', 'SUBSONIC_PASSWORD')
+
+
 def fixed_outside():
     """Settings given as environment variables (a container's compose file, a service unit) win over the saved file, so the page cannot change them."""
-    return [k for k in ('MUSIC_PATH', 'NAVIDROME_DB', 'LISTENBRAINZ_TOKEN') if os.environ.get(k)]
+    return [k for k in ('MUSIC_PATH', 'NAVIDROME_DB', 'LISTENBRAINZ_TOKEN', *SERVER_KEYS) if os.environ.get(k)]
 
 
 def leveling():
@@ -96,6 +99,7 @@ class Host:
         self.lock = threading.Lock()
         self.tokens, self.fails, self.locked_until = {}, [], 0.0
         self.job = {'state': 'idle', 'lines': []}
+        self.improve_wake = threading.Event()          # something changed that the similar-artist round should look at
 
     # ---- who may use it -----------------------------------------------------------------------------------------------
     def login(self, pin):
@@ -122,7 +126,7 @@ class Host:
     def setup_status(self):
         """What is still missing for a working jukebox. Public: it only says yes or no, never a path or a key."""
         music = os.path.expanduser(config.env('MUSIC_PATH'))
-        out = {'pin_set': bool(config.host_pin()), 'music_ok': bool(music) and os.path.isdir(music), 'db_ok': os.path.exists(config.navidrome_db()),
+        out = {'pin_set': bool(config.host_pin()), 'music_ok': bool(music) and os.path.isdir(music), 'db_ok': sources.available(config.navidrome_db()), 'server_set': bool(sources.server_settings()),
                'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'decks': os.path.exists(os.path.join(DECKS, 'index.json')),
                'mpv': bool(shutil.which('mpv')), 'ffmpeg': bool(shutil.which('ffmpeg'))}
         out['ready'] = out['pin_set'] and out['music_ok'] and out['db_ok'] and out['decks']
@@ -142,17 +146,25 @@ class Host:
         music = os.path.abspath(os.path.expanduser(str(music_path or '').strip()))
         if not str(music_path or '').strip() or not os.path.isdir(music): problems.append('The music folder was not found on the computer that runs the jukebox. Give its full path.')
         db = os.path.abspath(os.path.expanduser(str(db_path or '').strip()))
+        songs = None
+        by_server = not str(db_path or '').strip() and bool(sources.server_settings())     # signed in to a music server: no database needed
         try:
-            if not os.path.isfile(db): raise OSError
+            if by_server: songs = self._server_check(music, sources.server_settings()) if not problems else 0
+            elif not os.path.isfile(db): raise OSError
+        except sources.SourceError as e: problems.append(str(e))
+        except OSError: problems.append('That is not a Navidrome database. It is a file called navidrome.db inside Navidrome\'s data folder.')
+        try:
+            if by_server or not os.path.isfile(db): raise LookupError
             con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
             try: songs = con.execute('select count(*) from media_file where missing = 0').fetchone()[0]
             finally: con.close()
             if not songs: problems.append('That Navidrome database has no songs yet. Let Navidrome finish scanning the music, then try again.')
+        except LookupError: pass
         except (OSError, sqlite3.Error): problems.append('That is not a Navidrome database. It is a file called navidrome.db inside Navidrome\'s data folder.')
         token = str(lb_token or '').strip()
         if token and not TOKEN_SHAPE.fullmatch(token): problems.append('That does not look like a ListenBrainz token (letters, digits and dashes).')
         if problems: return 400, {'ok': False, 'problems': problems}
-        updates = {'MUSIC_PATH': music, 'NAVIDROME_DB': db}
+        updates = {'MUSIC_PATH': music} if by_server else {'MUSIC_PATH': music, 'NAVIDROME_DB': db}
         checked = None
         if token:
             checked = check_token(token)
@@ -219,7 +231,68 @@ class Host:
         out, _ = run_tool([os.path.join(TOOLS, 'builder_api.py'), 'accounts'], timeout=60)
         return 200, {'ok': True, 'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'music_path': config.env('MUSIC_PATH'), 'navidrome_db': config.navidrome_db(),
                      'accounts': (out or {}).get('accounts', []), 'account': config.navidrome_user() or '',
-                     'keep_christmas_off': bool(config.skip_genres()), 'fixed': fixed_outside()}
+                     'keep_christmas_off': bool(config.skip_genres()), 'fixed': fixed_outside(), 'server': self._server_view(),
+                     'write_back': write_back.enabled(), 'similar': similar.enabled()}
+
+    # ---- similar-artist matches -----------------------------------------------------------------------------------------
+    def set_similar(self, on):
+        write_settings({'similar_filler': bool(on)})
+        if on: self.improve_wake.set()
+        return 200, {'ok': True, 'msg': 'On. It looks up your decks\' artists in the background, and swaps filler cards at a quiet moment.' if on
+                     else 'Off. Nothing more is looked up or swapped; earlier swaps stay until you undo them.'}
+
+    def swaps(self):
+        """What was swapped, newest first, in plain words."""
+        con = sidedb.connect()
+        try: rows = con.execute('select id, ts, deck, old, new, undone from swaps order by id desc limit 100').fetchall()
+        finally: con.close()
+        out = []
+        for i, ts, deck, old, new, undone in rows:
+            o, n = json.loads(old), json.loads(new)['record']
+            out.append({'id': i, 'ts': ts, 'deck': deck, 'was': f"{o['artistA']}: {o['titleA']}", 'now': f"{n['artistA']}: {n['titleA']}", 'undone': bool(undone)})
+        return 200, {'ok': True, 'swaps': out}
+
+    # ---- the music server (Subsonic API) ------------------------------------------------------------------------------
+    def _server_view(self):
+        """The address and account, never the password."""
+        got = sources.server_settings()
+        return {'url': got[0], 'user': got[1]} if got else None
+
+    def _server_check(self, music, server):
+        url, user, password = server
+        sources.Subsonic(url, user, password, timeout=30, music=music).check()
+        return None
+
+    def set_server(self, url, user, password, save=True, music_path=''):
+        """Sign in to a music server, or with an empty address sign out. An empty password means the saved one, for the same address
+        and account."""
+        if set(SERVER_KEYS) & set(fixed_outside()):
+            return 409, {'ok': False, 'msg': 'The music server is set outside the jukebox (environment variables), so change it there.'}
+        url, user, password = str(url or '').strip().rstrip('/'), str(user or '').strip(), str(password or '')
+        if not url:
+            if not os.path.isfile(config.navidrome_db()): return 409, {'ok': False, 'msg': 'Without the server there is nowhere to read the library from: give a Navidrome database first.'}
+            write_settings({'server': {}, 'write_back': False})
+            return 200, {'ok': True, 'msg': 'Removed. The library is read from the Navidrome database, and nothing is sent back.'}
+        saved = sources.server_settings()
+        if not password and saved and saved[:2] == (url, user): password = saved[2]
+        if not user or not password: return 400, {'ok': False, 'msg': 'Give the account name and its password.'}
+        music = os.path.expanduser(str(music_path or '').strip() or config.env('MUSIC_PATH'))
+        if music and not os.path.isdir(music): music = ''                  # first run: the folder is checked in the step that saves it
+        try:
+            server = sources.Subsonic(url, user, password, timeout=30, music=music)
+            server.ping()
+            if music: server.check()
+        except sources.SourceError as e: return 400, {'ok': False, 'msg': str(e)}
+        if not save: return 200, {'ok': True, 'msg': 'The server accepts it.'}
+        changed = not saved or saved[:2] != (url, user)
+        write_settings({'server': {'url': url, 'user': user, 'password': password}} | ({'write_back': False} if changed else {}))
+        return 200, {'ok': True, 'msg': 'Saved. Decks are read through the server from the next build.'}
+
+    def set_write_back(self, on):
+        """Whether plays on the jukebox are also told to the music server. Off unless the host turns it on."""
+        if on and not sources.server_settings(): return 409, {'ok': False, 'msg': 'Sign in to the music server first: plays are sent through it.'}
+        write_settings({'write_back': bool(on)})
+        return 200, {'ok': True, 'msg': 'Plays are now sent to the music server.' if on else 'Nothing is sent to the music server.'}
 
     def set_token(self, token):
         """Save a ListenBrainz token, or remove it ("")."""
@@ -380,7 +453,7 @@ class Host:
                 except OSError: pass
         try: self.reload_index()
         except Exception: pass
-        if code == 0: start_leveling()
+        if code == 0: start_leveling(); self.improve_wake.set()
 
     def status(self):
         with self.lock:

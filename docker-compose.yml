@@ -17,6 +17,9 @@ services:
       # JUKEBOX_AO: pulse                       # only if you use PulseAudio instead of PipeWire (see README)
       # JUKEBOX_AUDIO_DEVICE: auto              # or a device from: docker compose run --rm --entrypoint mpv spin-o-matic --audio-device=help
       JUKEBOX_PORT: "8877"
+      # SUBSONIC_URL: http://192.168.1.10:4533   # optional: read the library through Navidrome's API (or set it on the Settings page)
+      # SUBSONIC_USER: you
+      # SUBSONIC_PASSWORD: secret
     # Runs as user 1000, the usual first user on Linux. If yours differs (id -u), uncomment and use your numbers:
     # user: "1001:1001"
 volumes:

@@ -52,6 +52,15 @@ The title strips come in four styles: arrows, bars, hex and stars. I drew them i
 - Enough music. A standard deck is 240 cards, 480 songs, from a few hundred artists. Smaller decks work too, down to 40 songs. The setup
   page tells you in plain words whether your library is big enough, before anything long runs.
 
+## Your Navidrome is left as it is
+Spin-O-Matic only reads from Navidrome. Plays, blocked songs and everything it looks up go into its own database, `jukebox/data/spinomatic.db`,
+and never into Navidrome's. It reads the library from Navidrome's database file (opened read-only), or, if you sign in to the server on the
+Settings page, through the Subsonic API (the music files are still needed, in the music folder).
+
+If you want the party to count in Navidrome too, turn on **Send plays to the music server** on the Settings page. It is off unless you do. It
+sends one scrobble for each song heard (past half, or four minutes), through the server's own interface. If your Navidrome passes scrobbles on
+to Last.fm or ListenBrainz, they go there as well. Stars and ratings are never sent: the jukebox has no way to give them.
+
 ## Install
 There are two ways: **Docker** (a download that needs no Python, and the easiest on a NAS or home server) and **a plain install** on Linux.
 
@@ -140,7 +149,7 @@ The older fixed list of eleven genre families and fixed listen counts remain ava
 
 ## Settings
 The Settings tab of the builder page (behind the host PIN) holds the ListenBrainz token (add, test or remove it), the music folder and Navidrome
-database, whose stars and plays to use, the Christmas setting and the host PIN. A saved token is never shown again. In Docker the two folders are set in
+database, the music server sign-in and whether to send plays to it, whose stars and plays to use, the Christmas setting and the host PIN. A saved token is never shown again. In Docker the two folders are set in
 the compose file, so the page shows them but cannot change them.
 
 ## Building your own decks
@@ -150,6 +159,14 @@ library, playlists, starred or rated songs), narrow them down by years, genre or
 at a preview of the strips, then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread. If
 the songs you ask for are too few, the builder asks what to do: add other playlists, fill with random or similar songs, or make a smaller deck.
 The page has no encryption of its own, so keep the jukebox on your home network.
+
+### Similar-artist matches
+When a deck runs short, it is topped up with "filler". Turn on **Improve filler with similar-artist matches** on the Settings page and filler
+follows what listeners play together: ListenBrainz is asked which artists go with the deck's (only their public MusicBrainz ids are sent), and
+songs by those you own come before the genre-and-decade fill. Installed decks are updated too, when nothing is queued and nobody has picked a
+song for five minutes. Only filler cards change, a few at a time, and the Library tab lists each swap with an Undo. It is off unless you turn it
+on. Decks built before this version need one rebuild first, so that their filler cards are marked. Songs without MusicBrainz ids are not
+matched. For artists whose songs have no genre, the Library tab suggests one; nothing is written to your files.
 
 ## The included decks
 Two decks come with it: Something for Everyone and Holiday and Cheer. Each is a short recipe in `jukebox/recipes/`. Put your own in
@@ -177,7 +194,8 @@ Then rebuild the deck, and use its preview to see the years.
 
 ## What it sends out
 Building decks sends artist and song names or MusicBrainz identifiers to MusicBrainz and, if you gave a token, to ListenBrainz, to look up
-popularity and release years. Nothing else leaves your computer. Your music files are never changed or uploaded.
+popularity and release years. With similar-artist matches on, ListenBrainz is also asked about artist ids. A music server you sign in to hears from it too, and gets your plays only if you turned that on. Nothing else
+leaves your computer. Your music files are never changed or uploaded.
 
 ## Where it is going
 This release needs Linux and a terminal to start. The aim is a setup that works on more than Linux and needs no command line: a container

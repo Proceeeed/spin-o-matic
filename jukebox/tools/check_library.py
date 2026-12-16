@@ -8,6 +8,7 @@ import sys, os, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jukelib as J
+import similar
 import build_decks as B
 
 def main():
@@ -15,7 +16,7 @@ def main():
     real = sys.stdout
     if as_json: sys.stdout = sys.stderr              # --json: the answer goes to stdout as one JSON object, the text to stderr
     db = next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB)
-    if not os.path.exists(db): sys.exit(f'No Navidrome database at {db}. Set NAVIDROME_DB in .env.')
+    if not J.sources.available(db): sys.exit(f'No library: no Navidrome database at {db}, and no music server set up.')
     B.load(db)
     T = B.T
     usable = {i: t for i, t in T.items() if B.ok(i, t)}
@@ -54,12 +55,13 @@ def main():
     print(f'Playlists:                        {len(pls)}' + ''.join(f'\n  {n}: {len(v["songs"]):,} songs' for n, v in pls.items()))
     for note in dict.fromkeys(J.NOTES): print('NOTE:', note)
     print()
+    hints = genre_hints(usable) if similar.enabled() else []
     verdict = 'plenty' if cards1 >= 2 * B.TOTAL else 'enough' if cards1 >= B.TOTAL else 'tight' if cards3 >= B.TOTAL else 'small'
     if as_json:
         real.write(json.dumps({'ok': True, 'songs': len(T), 'usable': len(usable), 'artists': len(artists), 'artists_two': two, 'no_genre': no_genre,
             'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genre_mode': J.GENRE_MODE, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
             'account': uname, 'accounts': [u[1] for u in J.navidrome_users(db)], 'starred': starred, 'rated': rated, 'played': played,
-            'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES))}))
+            'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES)), 'genre_hints': hints}))
         return
     if cards1 >= 2 * B.TOTAL:
         print('Good. The library has plenty to choose from: every deck should fill.')
@@ -74,5 +76,23 @@ def main():
         print('\nFew songs carry MusicBrainz ids, so the popularity lookup goes by artist and title: slower and less exact.')
         print('Tagging the library with MusicBrainz Picard or beets first gives much better decks.')
     if cards3 >= B.TOTAL: print('\nNext: build_decks.py --quick for a first deck in minutes, then build_decks.py --lookup for all of them.')
+
+def genre_hints(usable, path=None, most=20):
+    """For artists with untagged songs: the genre most common among the artists their listeners also play. A suggestion to read,
+    never written into any file."""
+    import collections
+    table, genres, untagged = similar.known(path), collections.defaultdict(collections.Counter), collections.defaultdict(list)
+    for t in usable.values():
+        m, g = t.get('ArtistMbid'), (t.get('Genre') or '').strip()
+        if m and g: genres[m][g] += 1
+        elif m: untagged[m].append(t)
+    out = []
+    for m, songs in sorted(untagged.items(), key=lambda x: -len(x[1])):
+        vote = collections.Counter()
+        for other, s in similar.scores([m], table).items():
+            if other in genres: vote[genres[other].most_common(1)[0][0]] += s
+        if vote: out.append({'artist': songs[0]['Artist'], 'songs': len(songs), 'genre': vote.most_common(1)[0][0]})
+        if len(out) >= most: break
+    return out
 
 if __name__ == '__main__': main()

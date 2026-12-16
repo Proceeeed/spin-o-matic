@@ -417,6 +417,7 @@ function healthHtml(d, choose) {                    // choose: setup offers the 
     <h3>Left out on purpose</h3>${choose ? `<p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
       <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them. Podcasts and video are never used.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
       : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab. Podcasts and video are never used.</p>`}
+    ${(d.genre_hints || []).length ? `<h3>Genres you might add</h3><p>These artists have songs with no genre. This is the genre of the artists their listeners also play. Nothing is written to your files.</p><div class="report"><table>${d.genre_hints.map((h) => `<tr><td>${esc(h.artist)}</td><td>${fmt(h.songs)} songs</td><td>${esc(h.genre)}</td></tr>`).join('')}</table></div>` : ''}
     <h3>Your own listening</h3><p>${fmt(d.starred)} starred · ${fmt(d.rated)} rated · ${fmt(d.played)} played. Used by decks ranked by stars or plays.</p>${acc}
     ${(d.notes || []).length ? `<div class="note">${esc(d.notes.join(' '))}</div>` : ''}`;
 }
@@ -437,8 +438,9 @@ async function showLibrary() {
   const box = $('libraryView'); box.innerHTML = '<p>Reading the library… this takes a few seconds.</p>';
   const { status, data } = await host('health');
   if (status !== 200 || !data.ok) { box.innerHTML = `<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p>`; return; }
-  box.innerHTML = `<h2>The library</h2>${healthHtml(data)}<h3>Blocked from every deck</h3><div id="blockedBox"><small style="color:var(--dim)">Loading…</small></div>`; wireAccount(box);
+  box.innerHTML = `<h2>The library</h2>${healthHtml(data)}<h3>Blocked from every deck</h3><div id="blockedBox"><small style="color:var(--dim)">Loading…</small></div><h3>Cards swapped for similar artists</h3><div id="swapBox"></div>`; wireAccount(box);
   showBlocked(box);
+  showSwaps(box);
 }
 /* ---------- settings ---------- */
 async function showSettings(note) {
@@ -448,6 +450,7 @@ async function showSettings(note) {
   const fixed = (k) => c.fixed.includes(k), pathsFixed = fixed('MUSIC_PATH') || fixed('NAVIDROME_DB');
   const outside = '<p class="note">Set outside the jukebox (in Docker, by the compose file). Change it there.</p>';
   const field = (id, label, type, value, extra) => `<div class="row"><label for="${id}">${label}</label><input type="${type}" id="${id}" value="${esc(value || '')}" autocomplete="off" style="flex:1;min-width:220px" ${extra || ''}></div>`;
+  const serverFixed = c.fixed.some((k) => k.startsWith('SUBSONIC_')), sv = c.server || {};
   box.innerHTML = `<h2>Settings</h2>
     <h3>ListenBrainz</h3>
     <p>A free token adds what the world listens to when songs are ranked. Sign in at listenbrainz.org, open Settings, and copy your user token.
@@ -460,8 +463,23 @@ async function showSettings(note) {
     ${field('stDb', 'Navidrome database', 'text', c.navidrome_db, pathsFixed ? 'disabled' : '')}
     ${pathsFixed ? outside : '<p><button class="btn" data-st="paths">Save and restart</button> <small style="color:var(--dim)">This stops any song that is playing.</small></p>'}
     <p class="msg" id="mPaths" role="status"></p>
+    <h3>Music server</h3>
+    <p>Sign in to Navidrome, or another server with the Subsonic API, and the library is read through it.
+      ${c.server ? '<b>Signed in.</b> The password is never shown again.' : 'Without this the library is read from the database file above, and never changed.'}</p>
+    ${serverFixed ? outside : `${field('stSrv', 'Server address', 'url', sv.url, 'placeholder="http://localhost:4533"')}
+      ${field('stSrvUser', 'Account', 'text', sv.user)}
+      ${field('stSrvPass', 'Password', 'password', '', `placeholder="${c.server ? 'saved' : ''}"`)}
+      <p><button class="btn go" data-st="server">Save</button> <button class="btn" data-st="servertest">Test</button> ${c.server ? '<button class="btn warn" data-st="serverremove">Remove</button>' : ''}</p>`}
+    <p class="msg" id="mServer" role="status"></p>
+    <p><label><input type="checkbox" id="stBack" ${c.write_back ? 'checked' : ''} ${c.server ? '' : 'disabled'}> Send plays to the music server</label></p>
+    <p><small style="color:var(--dim)">Off unless you turn it on. Spin-O-Matic keeps its own count either way. If your server passes plays on to Last.fm or ListenBrainz, songs played at the party go there too.${c.server ? '' : ' Needs the sign-in above.'}</small></p>
+    <p class="msg" id="mBack" role="status"></p>
     <div class="row"><label for="stAcct">Stars and plays of</label><select id="stAcct"><option value="">Nobody (do not use them)</option>${c.accounts.map((a) => `<option ${a === c.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>
     <p class="msg" id="mAcct" role="status"></p>
+    <h3>Similar-artist matches</h3>
+    <p><label><input type="checkbox" id="stSimilar" ${c.similar ? 'checked' : ''}> Improve filler with similar-artist matches</label></p>
+    <p><small style="color:var(--dim)">Filler is what tops up a deck that runs short. With this on, the jukebox asks ListenBrainz which artists go with yours, sending only their public MusicBrainz ids, and swaps filler cards for songs by those artists when nothing is queued. The Library tab lists each swap, with undo. Decks built before this need one rebuild.</small></p>
+    <p class="msg" id="mSimilar" role="status"></p>
     <h3>Christmas and holiday songs</h3>
     <p><label><input type="checkbox" id="stXmas" ${c.keep_christmas_off ? 'checked' : ''}> Keep them off the regular decks</label></p>
     <p class="msg" id="mXmas" role="status"></p>
@@ -482,6 +500,15 @@ async function showSettings(note) {
         if (data.ok) return showSettings(['mToken', data.msg]);
         say('mToken', data);
       }
+    } else if (act.startsWith('server')) {
+      const off = act === 'serverremove';
+      if (!off && !$('stSrv').value.trim()) $('mServer').textContent = 'Give the server\'s address first.';
+      else {
+        $('mServer').textContent = 'Checking…';
+        const { data } = await host('server', off ? { url: '' } : { url: $('stSrv').value, user: $('stSrvUser').value, password: $('stSrvPass').value, test: act === 'servertest' });
+        if (data.ok && act !== 'servertest') { sources = null; return showSettings(['mServer', data.msg]); }
+        say('mServer', data);
+      }
     } else if (act === 'paths') {
       const { data } = await host('paths', { music_path: $('stMusic').value, navidrome_db: $('stDb').value });
       say('mPaths', data);
@@ -494,7 +521,24 @@ async function showSettings(note) {
     b.disabled = false;
   }));
   $('stAcct').addEventListener('change', async () => { say('mAcct', (await host('settings', { navidrome_user: $('stAcct').value })).data); sources = null; });
+  $('stSimilar').addEventListener('change', async () => { say('mSimilar', (await host('similar', { on: $('stSimilar').checked })).data); });
+  $('stBack').addEventListener('change', async () => { say('mBack', (await host('write-back', { on: $('stBack').checked })).data); });
   $('stXmas').addEventListener('change', async () => { say('mXmas', (await host('settings', { keep_christmas_off: $('stXmas').checked })).data); sources = null; });
+}
+
+/* Filler cards swapped for similar artists, each with a way back. */
+async function showSwaps(box) {
+  const el = box.querySelector('#swapBox'); if (!el) return;
+  const { data } = await host('swaps'), rows = (data && data.swaps) || [];
+  el.innerHTML = rows.length
+    ? rows.map((s) => `<div class="row"><span style="flex:1"><small style="color:var(--dim)">${esc(s.deck)}</small> ${esc(s.was)} &rarr; ${esc(s.now)}</span>${s.undone ? '<small style="color:var(--dim)">put back</small>' : `<button class="btn" data-id="${s.id}">Undo</button>`}</div>`).join('') + '<p class="msg" role="status"></p>'
+    : '<small style="color:var(--dim)">No card has been swapped. This is turned on under Settings.</small>';
+  el.querySelectorAll('button[data-id]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const { data: r } = await host('undo-swap', { id: +b.dataset.id });
+    if (r.ok) return showSwaps(box);
+    el.querySelector('.msg').textContent = r.msg || 'That did not work.'; b.disabled = false;
+  }));
 }
 
 /* Songs and artists someone 86'd and chose to keep off every deck. They come back the next time decks are built. */
@@ -543,11 +587,20 @@ async function renderSetup() {
       ${i.ffmpeg ? '' : '<div class="note">ffmpeg is not installed, so the loudness of songs cannot be measured. Songs will still play.</div>'}
       <div class="row"><label>Music folder</label><input type="text" id="smusic" placeholder="/home/you/Music" style="flex:1;min-width:300px"></div>
       <div class="row"><label>Navidrome database</label><input type="text" id="sdb" placeholder="/path/to/navidrome/data/navidrome.db" style="flex:1;min-width:300px"></div>
+      <details><summary>Or sign in to the music server instead of giving the database</summary>
+        <div class="row"><label>Server address</label><input type="url" id="ssrv" placeholder="http://localhost:4533" style="flex:1;min-width:300px"></div>
+        <div class="row"><label>Account</label><input type="text" id="ssrvu" autocomplete="off" style="flex:1;min-width:300px"></div>
+        <div class="row"><label>Password</label><input type="password" id="ssrvp" autocomplete="off" style="flex:1;min-width:300px"></div>
+        <small style="color:var(--dim)">Leave the database box empty. The music folder is still needed. In Navidrome, "Report Real Path" must be on for the spin-o-matic player (Settings, Players).</small></details>
       <div class="row"><label>ListenBrainz token</label><input type="password" id="stok" autocomplete="off" placeholder="optional: adds what the world listens to" style="flex:1;min-width:300px"></div>
       <small style="color:var(--dim)">Both paths are on the computer that runs the jukebox. A free ListenBrainz token is at listenbrainz.org under Settings. It stays on this computer, in <code>.env</code>.</small>
       <p><button class="btn go" id="ssave">Check and save</button></p><p class="msg" id="sm" role="status"></p>`);
     $('ssave').addEventListener('click', async () => {
       $('sm').textContent = 'Checking…';
+      if ($('ssrv').value.trim()) {
+        const got = (await host('server', { url: $('ssrv').value, user: $('ssrvu').value, password: $('ssrvp').value, music_path: $('smusic').value })).data;
+        if (!got.ok) { $('sm').textContent = got.msg || 'The server did not accept that.'; return; }
+      }
       const { status, data } = await host('setup', { music_path: $('smusic').value, navidrome_db: $('sdb').value, listenbrainz_token: $('stok').value });
       if (status !== 200 || !data.ok) { $('sm').textContent = (data.problems || [data.msg || 'That did not work.']).join(' '); return; }
       setupInfo = await fetch('api/setup/status').then((x) => x.json()); ss = 'check'; renderSetup();

@@ -22,7 +22,7 @@ import json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config
+import config, sources
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], True) for a in sys.argv[1:] if a.startswith('--'))
 JUKE = os.path.abspath(opts.get('target') or os.path.join(HERE, '..'))
@@ -66,7 +66,7 @@ def main():
     ids = sorted(config.recipes(JUKE)) if opts.get('all') else args
     if not ids: sys.exit(__doc__)
     lib = library()
-    if not os.path.exists(lib): sys.exit(f'library file not found: {lib}')
+    if not sources.available(lib): sys.exit(f'library not found: {lib}, and no music server set up')
     stage = tempfile.mkdtemp(prefix='stage-', dir=os.path.join(JUKE, 'data') if os.path.isdir(os.path.join(JUKE, 'data')) else None)
     sd, st = os.path.join(stage, 'decks'), os.path.join(stage, 'tracks')
     try:

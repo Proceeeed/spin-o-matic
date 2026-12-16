@@ -17,7 +17,7 @@ title match for the same artist. Writes data/tracks/<deck>.json:
 `path` is relative to Navidrome's music folder (MUSIC_PATH in .env); the playback service
 joins the two. Standard library only.
 """
-import difflib, glob, hashlib, json, os, re, shutil, sqlite3, sys, tempfile, unicodedata
+import difflib, glob, hashlib, json, os, re, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -40,30 +40,12 @@ def norm(s):
 
 
 def load_library(db, live=False):
-    """live: read the database in place (read-only) instead of from a copy. Quick, for looking up a song or two."""
-    if live:
-        c = sqlite3.connect(f'file:{os.path.abspath(db)}?mode=ro', uri=True)
-        try:
-            return index(c)
-        finally:
-            c.close()
-    # Copy to the real disk, not /tmp (an in-memory folder with a quota): Navidrome's write-ahead log can be gigabytes.
-    scratch = os.path.join(ROOT, 'data')
-    tmp = tempfile.mkdtemp(prefix='nd-', dir=scratch if os.path.isdir(scratch) else None)
-    try:
-        for f in glob.glob(db + '*'):
-            shutil.copy(f, tmp)
-        c = sqlite3.connect(os.path.join(tmp, os.path.basename(db)))
-        found = index(c)
-        c.close()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return found
+    """The library's songs, indexed for finding a title's file. `db` is Navidrome's database; a configured server is asked instead."""
+    return index(J.source(db).songs())
 
 
-def index(c):
-    rows = c.execute("select id, path, title, artist, album_artist, year, duration, bit_rate, suffix, track_number "
-                     "from media_file where missing = 0").fetchall()
+def index(songs):
+    rows = [(s['id'], s['path'], s['title'], s['artist'], s['album_artist'], s['year'], s['duration'], s['bit_rate'], s['suffix'], s['track']) for s in songs]
     by_title = {}                                  # normalised title -> [track, ...]
     by_artist = {}                                 # normalised artist -> [track, ...]
     for id_, path, title, artist, aa, year, dur, br, suf, track in rows:

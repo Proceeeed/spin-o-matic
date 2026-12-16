@@ -8,7 +8,7 @@ import blocklist, build_decks as B
 
 class Blocks(unittest.TestCase):
     def setUp(self):
-        self.path = os.path.join(tempfile.mkdtemp(), 'blocked.json')
+        self.path = os.path.join(tempfile.mkdtemp(), 'spinomatic.db')
     def test_add_remove_and_no_doubles(self):
         self.assertTrue(blocklist.add('artist', 'Some Band', path=self.path))
         self.assertFalse(blocklist.add('artist', 'some band', path=self.path))                     # the same artist, whatever the capitals
