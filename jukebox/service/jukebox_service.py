@@ -734,7 +734,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     global JB, HOST
-    if MUSIC and not os.path.isdir(MUSIC): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (the drive may not be mounted yet: this is retried)')
+    # A set-up jukebox whose drive is not there yet stops, to be started again. With no deck yet there is nothing to protect: show setup.
+    if MUSIC and not os.path.isdir(MUSIC) and os.path.exists(os.path.join(DECKS, 'index.json')): sys.exit(f'MUSIC_PATH is not a folder: {MUSIC!r} (the drive may not be mounted yet: this is retried)')
     if MUSIC and os.path.exists(os.path.join(DECKS, 'index.json')): JB = Jukebox()
     else: log('first run: no music folder or no decks yet. Open the builder page (builder.html) to set up.')
     HOST = host_api.Host(lambda: JB.deck_id if JB else '', JB.reload_index if JB else (lambda: None))

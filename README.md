@@ -44,8 +44,8 @@ jukebox. Later, the Library tab shows the same look, plus the genres and the set
 There are two ways: **Docker** (a download that needs no Python, and the easiest on a NAS or home server) and **a plain install** on Linux.
 
 ### With Docker (Linux)
-1. Get the whole repository (clone it, or download it as a ZIP and unpack it), then in its folder build the image once:
-   `docker build -t spin-o-matic .`
+1. Download [`docker-compose.yml`](docker-compose.yml). That one file is all you need: the image comes ready-built, for PCs and for ARM
+   boards such as a Raspberry Pi. (To build it yourself instead, get the whole repository and put `build: .` in place of the `image:` line.)
 2. In `docker-compose.yml`, change the three lines marked CHANGE: the folder Navidrome reads, the folder holding Navidrome's `navidrome.db`
    (both are mounted read-only), and, only if you do not use PipeWire, the sound line (below).
 3. `docker compose up -d`, then open `http://<the computer's address>:8877`. The setup page does the rest: the music and database are already

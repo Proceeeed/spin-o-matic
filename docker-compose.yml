@@ -2,8 +2,7 @@
 # Open http://<this computer>:8877/ from any screen on your network; the first visit walks you through setup.
 services:
   spin-o-matic:
-    image: spin-o-matic            # built with: docker build -t spin-o-matic .
-    build: .
+    image: ghcr.io/proceeeed/spin-o-matic:latest      # ready-built; to build it yourself, use:  build: .
     init: true                     # cleans up the player and loudness processes it starts
     restart: unless-stopped
     ports:
