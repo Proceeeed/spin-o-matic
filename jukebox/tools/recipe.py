@@ -1,20 +1,4 @@
-"""Reading a deck recipe: version 1 (the original) and version 2 (sources, ranking, size), checked in plain words.
-
-A recipe is a small JSON file (see recipes/README.md). Version 1 recipes have no "schema" field and keep working unchanged: they
-draw on the whole library, rank by ListenBrainz popularity and hold 240 cards. Version 2 adds:
-
-  schema: 2
-  source        {"type": "library"}                                     every song (default)
-                {"type": "playlists", "playlists": ["Name", ...]}       the songs of one or more Navidrome playlists
-                {"type": "starred"}                                     the account's starred songs
-                {"type": "rating", "min_rating": 4}                     songs rated at least this many stars (1 to 5)
-  rank          popularity | stars | plays | random                     how the best songs are chosen (see RANKS)
-  short         what happens when the source has too few songs for the deck (see SHORT)
-  short_playlists   ["Name", ...]                                       the playlists to top up from when short is "playlists"
-  cards         240                                                     cards in the deck: a multiple of 10 (a page), at least 20 (a spread)
-  seed          any whole number                                        makes "random" and playlist shuffles repeatable
-
-Everything version 1 has (genre, years, max_per_artist ...) stays valid as filters.
+"""Reading a deck recipe, checked in plain words. A recipe is a small JSON file; recipes/README.md lists what it can say.
 
 load(path) -> (recipe, problems, warnings): the recipe with every default filled in, a list of reasons it cannot be used (empty if it
 can), and a list of things that are ignored. describe(recipe) says in a sentence what the deck will be.
@@ -30,8 +14,8 @@ RANKS = {
     'random': 'a random draw',
 }
 SHORT = {
-    'filler': 'fill from the all-purpose mix (what decks have always done)',
     'ask': 'ask when the deck is built (the deck-building screen)',
+    'filler': 'top up with the genre the recipe names in "filler"',
     'playlists': 'top up from other playlists',
     'random': 'top up with random songs',
     'similar': 'top up with similar songs',
@@ -39,9 +23,8 @@ SHORT = {
 }
 PAGE_CARDS, MIN_CARDS, DEFAULT_CARDS = 10, 20, 240     # a page is 10 cards (2 letters of 5 strips); a spread is 2 pages
 
-V1_KEYS = {'id', 'name', 'blurb', 'order', 'quotas', 'any_genre', 'decade_cap', 'include_all', 'also', 'genre', 'text', 'allow_genre',
-           'exclude_genre', 'exclude_artist', 'years', 'max_per_artist', 'min_listens', 'split_cards', 'main_max', 'filler'}
-V2_KEYS = {'schema', 'source', 'rank', 'short', 'short_playlists', 'cards', 'seed', 'genre_any'}   # genre_any: a regex tried on each of a song's genres, not just the first
+KEYS = {'schema', 'id', 'name', 'blurb', 'order', 'source', 'rank', 'cards', 'short', 'short_playlists', 'filler', 'seed', 'genre', 'genre_any', 'text',
+        'allow_genre', 'exclude_genre', 'exclude_artist', 'years', 'max_per_artist', 'split_cards', 'decade_cap'}
 
 
 def _names(v):
@@ -53,18 +36,14 @@ def normalize(raw, label='recipe'):
     problems, warnings = [], []
     if not isinstance(raw, dict): return {}, [f'{label}: a recipe must be a JSON object'], []
     r = dict(raw)
-    schema = r.get('schema', 1)
-    if schema not in (1, 2):
-        problems.append(f'schema is {schema!r}: this version understands 1 and 2. The recipe may be for a newer Spin-O-Matic.')
-    used = sorted(k for k in r if k in V2_KEYS - {'schema'})
-    if 'schema' not in raw and used:
-        problems.append(f'{", ".join(used)} {"is" if len(used) == 1 else "are"} only understood by version 2 recipes. Add "schema": 2.')
+    r['schema'] = r.get('schema', SCHEMA)
+    if r['schema'] != SCHEMA: problems.append(f'schema is {r["schema"]!r}: this version understands {SCHEMA}. The recipe may be for another version of Spin-O-Matic.')
 
     for k in ('id', 'name'):
         if not isinstance(r.get(k), str) or not r[k].strip(): problems.append(f'"{k}" is missing')
     if isinstance(r.get('id'), str) and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', r['id']):
         problems.append(f'id "{r["id"]}" may only use lower-case letters, digits and hyphens')
-    for k in sorted(set(r) - V1_KEYS - V2_KEYS): warnings.append(f'"{k}" is not a recipe setting and is ignored')
+    for k in sorted(set(r) - KEYS): warnings.append(f'"{k}" is not a recipe setting and is ignored')
 
     src = r.get('source', {'type': 'library'})
     if not isinstance(src, dict): problems.append('"source" must look like {"type": "library"}'); src = {'type': 'library'}
@@ -81,7 +60,7 @@ def normalize(raw, label='recipe'):
 
     r['rank'] = r.get('rank', 'popularity')
     if r['rank'] not in RANKS: problems.append(f'rank "{r["rank"]}" is not one of: {", ".join(RANKS)}')
-    r['short'] = r.get('short', 'filler')
+    r['short'] = r.get('short', 'ask')
     if r['short'] not in SHORT: problems.append(f'short "{r["short"]}" is not one of: {", ".join(SHORT)}')
     r['short_playlists'] = r.get('short_playlists', [])
     if r['short'] == 'playlists' and not _names(r['short_playlists']): problems.append('short "playlists" needs "short_playlists": ["Name", ...]')
@@ -101,12 +80,9 @@ def normalize(raw, label='recipe'):
     if cap is not None and not (isinstance(cap, (int, float)) and 0 < cap <= 1): problems.append('"decade_cap" must be above 0 and at most 1')
     mpa = r.get('max_per_artist')
     if mpa is not None and not (isinstance(mpa, int) and mpa >= 1): problems.append('"max_per_artist" must be a whole number from 1')
-    ml = r.get('min_listens')
-    if ml is not None and not (isinstance(ml, int) and ml >= 0): problems.append('"min_listens" must be 0 or more')
-    also = r.get('also', [])
-    if not (isinstance(also, list) and all(isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) for x in also)):
-        problems.append('"also" must be a list of [artist, title] pairs')
-    r['schema'] = schema if schema in (1, 2) else 1
+    fill = r.get('filler')
+    if fill is not None and not (isinstance(fill, dict) and isinstance(fill.get('genre'), str)): problems.append('"filler" must look like {"genre": "pop|soul"}')
+    if r['short'] == 'filler' and not fill: problems.append('short "filler" needs "filler": {"genre": "pop|soul"}')
     return r, [f'{label}: {p}' for p in problems], [f'{label}: {w}' for w in warnings]
 
 

@@ -6,23 +6,20 @@ import recipe as R
 BASE = {'id': 'x-deck', 'name': 'X'}
 def check(**kw): return R.normalize({**BASE, **kw}, 'x.json')
 
-class Version1(unittest.TestCase):
+class Basics(unittest.TestCase):
     def test_plain_recipe_gets_defaults(self):
         r, problems, warnings = check()
         self.assertEqual((problems, warnings), ([], []))
-        self.assertEqual((r['schema'], r['rank'], r['short'], r['cards']), (1, 'popularity', 'filler', 240))
+        self.assertEqual((r['schema'], r['rank'], r['short'], r['cards']), (2, 'popularity', 'ask', 240))
         self.assertEqual(r['source']['type'], 'library')
-    def test_v1_filters_pass_through(self):
-        r, problems, _ = check(any_genre=True, decade_cap=0.2, years=[1970, 1979], max_per_artist=2, min_listens=0, also=[['A', 'B']])
+    def test_filters_pass_through(self):
+        r, problems, _ = check(decade_cap=0.2, years=[1970, 1979], max_per_artist=2)
         self.assertEqual(problems, []); self.assertEqual(r['decade_cap'], 0.2)
     def test_shipped_recipes_are_valid(self):
         here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'recipes')
         for f in glob.glob(os.path.join(here, '*.json')) + glob.glob(os.path.join(here, 'examples', '*.json')):
             r, problems, warnings = R.load(f)
             self.assertEqual((problems, warnings), ([], []), f)
-    def test_v2_fields_need_schema_2(self):
-        _, problems, _ = check(rank='stars')
-        self.assertTrue(any('schema' in p for p in problems))
     def test_unknown_key_is_a_warning_not_an_error(self):
         _, problems, warnings = check(colour='red')
         self.assertEqual(problems, []); self.assertEqual(len(warnings), 1)
@@ -30,7 +27,7 @@ class Version1(unittest.TestCase):
         _, problems, _ = R.normalize({'id': 'Bad Id'}, 'y.json')
         self.assertEqual(len(problems), 2)
 
-class Version2(unittest.TestCase):
+class Choices(unittest.TestCase):
     def test_playlist_deck(self):
         r, problems, _ = check(schema=2, source={'type': 'playlists', 'playlists': ['A', 'B']}, rank='random', seed=7, cards=40, short='round')
         self.assertEqual(problems, [])
@@ -51,13 +48,13 @@ class Version2(unittest.TestCase):
     def test_deck_size_is_whole_pages_and_at_least_a_spread(self):
         for ok in (20, 30, 240): self.assertEqual(check(schema=2, cards=ok)[1], [], ok)
         for bad in (0, 10, 25, 245, '240', True): self.assertTrue(check(schema=2, cards=bad)[1], bad)
-    def test_newer_schema_is_refused(self):
-        self.assertTrue(any('newer' in p for p in check(schema=3)[1]))
+    def test_another_schema_is_refused(self):
+        self.assertTrue(any('another version' in p for p in check(schema=3)[1]))
     def test_ignored_fields_warn(self):
         _, problems, warnings = check(schema=2, source={'type': 'starred', 'playlists': ['A'], 'min_rating': 3})
         self.assertEqual(problems, []); self.assertEqual(len(warnings), 2)
     def test_bad_filters(self):
-        for kw in ({'years': [1980, 1970]}, {'years': 'x'}, {'decade_cap': 0}, {'decade_cap': 2}, {'max_per_artist': 0}, {'min_listens': -1}, {'also': ['x']}):
+        for kw in ({'years': [1980, 1970]}, {'years': 'x'}, {'decade_cap': 0}, {'decade_cap': 2}, {'max_per_artist': 0}, {'filler': 'pop'}, {'short': 'filler'}):
             self.assertTrue(check(**kw)[1], kw)
 
 if __name__ == '__main__': unittest.main()

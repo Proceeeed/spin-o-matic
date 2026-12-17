@@ -16,41 +16,21 @@ SKIPGENRE = re.compile(config.skip_genres() or r'(?!)', re.I)   # genres kept of
 COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective|^remasters?$', re.I)
 
 NOT_MUSIC = re.compile(config.not_music_genres() or r'(?!)', re.I)
+ALLOWED, HIDDEN = config.allowed_genres(), config.hidden_genres()      # ... except the ones the host let back on; and more the host keeps off
 
 def genre_key(genre):
-    """A song's genre as standard decks group it, or None when there is none or it is not music."""
+    """A song's genre in lower case, or None when there is none or it is kept off (not music, or hidden by the host)."""
     g = (genre or '').strip()
-    return None if not g or NOT_MUSIC.search(g) else g.lower()
+    return None if not g or g.lower() in HIDDEN or (NOT_MUSIC.search(g) and g.lower() not in ALLOWED) else g.lower()
 
 def genre_mix(T, ok):
-    """{genre: songs} for the library's own genres (each song's first genre): what standard decks are shared out by."""
+    """{genre: songs} for the library's own genres (each song's first genre)."""
     n = collections.Counter()
     for tid, t in T.items():
         if ok(tid, t):
             g = genre_key(t.get('Genre'))
             if g: n[g] += 1
     return n
-
-def genre_quotas(mix, total, share=0.15, floor=5):
-    """Cards per genre out of `total`: the square root of each genre's size (so a small genre still has a place), no genre over `share`
-    of the deck, genres under `floor` songs left to the top-up. Always adds up to `total`."""
-    w = {g: math.sqrt(n) for g, n in mix.items() if n >= floor}
-    if not w: return {}
-    w = dict(sorted(w.items(), key=lambda x: -x[1])[:total])
-    cap = max(share, 1 / len(w))
-    for _ in range(8):                                             # shares, with the big genres held to the cap and the rest scaled up
-        s = sum(w.values()); sh = {g: v / s for g, v in w.items()}
-        over = {g for g, v in sh.items() if v > cap}
-        if not over: break
-        fixed = len(over) * cap; rest = sum(v for g, v in w.items() if g not in over)
-        w = {g: (cap * rest / max(1e-9, 1 - fixed) if g in over else v) for g, v in w.items()}
-    s = sum(w.values()); raw = {g: v / s * total for g, v in w.items()}
-    q = {g: max(1, int(v)) for g, v in raw.items()}
-    while sum(q.values()) > total: q[max(q, key=q.get)] -= 1
-    left = sorted(raw, key=lambda g: raw[g] - int(raw[g]), reverse=True)
-    i = 0
-    while sum(q.values()) < total: q[left[i % len(left)]] += 1; i += 1
-    return q
 
 def spelling(t):
     """The artist a song is filed under: the album artist, except on compilations."""
@@ -159,7 +139,7 @@ def navidrome_tracks(db):
                   'Collection': bool(collection), 'Original': first or None, 'Released': year or None,     # the two tagged dates
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
                   'Kind': KINDS.get(s['codec'], f'{suffix.upper()} audio file'),
-                  'Recording': s['recording'], 'ArtistMbid': s['artist_mbid'], 'Track': s['track'],
+                  'Path': path, 'Duration': s['duration'], 'Recording': s['recording'], 'ArtistMbid': s['artist_mbid'], 'Track': s['track'],
                   'Holiday': any(CHRISTMAS.search(g) for g in genres)}
     uid, _ = navidrome_account(db)
     ann = source(db).annotations(uid)
@@ -206,7 +186,7 @@ def get_json(url, auth=False, gap=1.1, retries=5, post=None):
     """GET (POST with `post`) with a polite gap between calls and retries on 429/503. Returns parsed JSON or None."""
     global _last
     headers = {'User-Agent': UA}
-    if auth: headers['Authorization'] = 'Token ' + token()
+    if auth and token(): headers['Authorization'] = 'Token ' + token()
     if post is not None: headers['Content-Type'] = 'application/json'
     req = urllib.request.Request(url, data=None if post is None else json.dumps(post).encode(), headers=headers)
     for attempt in range(retries):
@@ -303,13 +283,14 @@ def recording_year(artist, title, mbid=None):
     if key in c: return c[key]
     mbid = mbid or (cache()['artists'].get(artist) or {}).get('mbid')
     if not mbid: return None
-    top = get_json(LB + 'top-recordings-for-artist/' + mbid, auth=True, gap=0.4) or []
+    top = get_json(LB + 'top-recordings-for-artist/' + mbid, auth=True, gap=0.4)
+    if top is None: return None                # no answer: ask again another time
     hits = sorted((r for r in top if norm(r['recording_name']) == norm(title) and r.get('recording_mbid')),
                   key=lambda r: -r.get('total_listen_count', 0))
-    yr, ok_call = None, bool(top)
+    yr = None
     for r in hits[:2]:
         d = get_json(f"https://musicbrainz.org/ws/2/recording/{r['recording_mbid']}?fmt=json", retries=4)
         if d and d.get('first-release-date'):
             yr = int(d['first-release-date'][:4]); break
-    if ok_call: c[key] = yr
+    c[key] = yr
     return yr

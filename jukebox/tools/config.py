@@ -5,7 +5,9 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
   personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
                             {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
                             {"skip_genres": "christmas|holiday"}  genres kept off decks that do not ask for them; "" keeps none off
-                            {"not_music_genres": "spoken|sound effect|..."}  genres that are not music, kept off standard decks
+                            {"not_music_genres": "spoken|sound effect|..."}  genres that are not music, kept off the same way
+                            {"hidden_genres": ["Talk"]}    more genres the host keeps off (the Library tab)
+                            {"allowed_genres": ["Comedy"]}  genres of those two kinds the host let back on (the Library tab)
                             {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
   personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it
@@ -57,9 +59,21 @@ def host_pin():
 
 
 def not_music_genres():
-    """A regex for genres that are not music (spoken word, sound effects, ring tones ...): kept off standard decks."""
+    """A regex for genres that are not music (spoken word, sound effects, ring tones ...): kept off every deck that does not ask for them."""
     v = personal('settings.json', {}).get('not_music_genres', 'spoken|sound effect|ring ?tone|audiobook|podcast|comedy|speech|^radio|interview')
     return v if isinstance(v, str) else ''
+
+
+def allowed_genres():
+    """Genres that look like not music, but that the host let back on the decks (lower case)."""
+    v = personal('settings.json', {}).get('allowed_genres', [])
+    return {x.lower() for x in v if isinstance(x, str)} if isinstance(v, list) else set()
+
+
+def hidden_genres():
+    """Genres the host chose to keep off the decks as well (lower case)."""
+    v = personal('settings.json', {}).get('hidden_genres', [])
+    return {x.lower() for x in v if isinstance(x, str)} if isinstance(v, list) else set()
 
 
 def skip_genres():

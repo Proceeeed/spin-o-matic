@@ -28,19 +28,14 @@ def swaps(deck_id=None, path=None):
     return [s for s in out if deck_id in (None, s['deck'])]
 
 
-def codes_of(deck, index):
-    letter = deck['letters'][index // E.PER_COL]
-    return [f'{letter}{index % E.PER_COL * 2 + i}' for i in (1, 2)]
-
-
 def takes_matches(recipe):
     """Does this deck's own recipe allow its filler to change? A recipe that says "random" or names playlists keeps what it asked for."""
-    return recipe.get('schema') != 2 or recipe.get('short') == 'similar'
+    return recipe['short'] in ('similar', 'filler')
 
 
 def improve(juke, deck_id, db, path=None):
     """Returns the codes that changed."""
-    d = E.Deck(juke, deck_id, db)
+    d = E.Deck(juke, deck_id)
     if not takes_matches(d.recipe): return []
     records = d.deck['records']
     before = swaps(deck_id, path)
@@ -49,33 +44,24 @@ def improve(juke, deck_id, db, path=None):
     if not targets: return []
     B.load(db)
     B.BANNED = B.banned_for(deck_id)
-    ids = lambda i: [d.map['tracks'][c]['id'] for c in codes_of(d.deck, i) if c in d.map['tracks']]
-    near = B.similar_scores([B.T[x] for i, r in enumerate(records) if not r.get('filler') for x in ids(i) if x in B.T], path)
+    near = B.similar_scores([t for i, r in enumerate(records) if not r.get('filler') for t in d.songs(i)], path)
     if not near: return []
-    on_deck = {J.artist_key(B.T[x]) for i in range(len(records)) for x in ids(i) if x in B.T}
+    on_deck = {J.artist_key(t) for i in range(len(records)) for t in d.songs(i)}
     on_deck |= {J.artist_key(B.T[x['id']]) for s in before if s['undone'] for x in s['new']['tracks'] if x['id'] in B.T}
-    rules = {'years': d.recipe['years']} if d.recipe.get('years') else {}
-    if d.recipe.get('schema') == 2: rules = d.recipe
-    cards = B.similar_cards(B.pool({**rules, 'min_listens': 0, 'any_genre': True}, on_deck), near, B.MIN_LISTENS, d.recipe.get('years'))
+    cards = B.similar_cards(B.pool(B.fill_rules(d.recipe), on_deck), near, B.MIN_LISTENS, d.recipe.get('years'))
 
     changed, added, done = [], [], []
     for card in cards:
         if len(done) >= min(PER_DECK, len(targets)): break
-        year = B.year_of(card)
-        if not E.fits_years(d.recipe, year): continue
-        a, b = d.file_for(card['A'], year), d.file_for(card['B'])
-        if not (a and b): continue
+        if not B.in_years(card, d.recipe): continue
         index = targets[-1 - len(done)]                              # the last filler first: it was the weakest
-        record, codes = records[index], codes_of(d.deck, index)
-        old, old_tracks = dict(record), [d.map['tracks'].get(c) for c in codes]
-        E.put_card(record, card, a, b, year)
-        record.update(xmas=B.is_xmas(card['A'], d.recipe) or B.is_xmas(card['B'], d.recipe), filler=True, also=True)
-        d.map['tracks'][codes[0]], d.map['tracks'][codes[1]] = a, b
-        for c in codes: d.map.get('missing', {}).pop(c, None)
-        changed += codes; added += [a, b]
-        done.append((index, old, old_tracks, {'record': dict(record), 'tracks': [a, b]}))
+        codes = d.codes(index)
+        old, old_tracks = records[index], [d.tracks.get(c) for c in codes]
+        files = d.put(index, card, filler=True, also=True)
+        changed += codes; added += files
+        done.append((index, old, old_tracks, {'record': records[index], 'tracks': files}))
     if not done: return []
-    E.install(juke, d, added, measure=False)             # a card at a time would hold up 86: the leveling picks them up
+    d.save(added, measure=False)             # a card at a time would hold up 86: the leveling picks them up
     J.save_cache()
     con = sidedb.connect(path)
     try:
@@ -86,22 +72,20 @@ def improve(juke, deck_id, db, path=None):
     return changed
 
 
-def undo(juke, swap_id, db, path=None):
+def undo(juke, swap_id, path=None):
     swap = next((s for s in swaps(path=path) if s['id'] == swap_id), None)
     if not swap or swap['undone']: return {'ok': False, 'msg': 'There is nothing to undo there.'}
-    d = E.Deck(juke, swap['deck'], db)
+    d = E.Deck(juke, swap['deck'])
     index = swap['index']
-    record, codes = d.deck['records'][index], codes_of(d.deck, index)
+    record, codes = d.deck['records'][index], d.codes(index)
     new = swap['new']['record']
     if (record['titleA'], record['titleB']) != (new['titleA'], new['titleB']):
         return {'ok': False, 'msg': 'That card has changed since, so it stays as it is.'}
     d.deck['records'][index] = swap['old']
-    added = []
     for c, track in zip(codes, swap['tracks']):
-        if track: d.map['tracks'][c] = track; added.append(track)
-        else: d.map['tracks'].pop(c, None)
-    B.load(db)
-    E.install(juke, d, added, measure=False)
+        if track: d.tracks[c] = track
+        else: d.tracks.pop(c, None)
+    d.save([], measure=False)
     con = sidedb.connect(path)
     try:
         with con: con.execute('update swaps set undone = 1 where id = ?', (swap_id,))
@@ -112,7 +96,7 @@ def undo(juke, swap_id, db, path=None):
 def main():
     db = J.NAVIDROME_DB
     which = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--undo=')), None)
-    if which: out = undo(JUKE, int(which), db) if which.isdigit() else {'ok': False, 'msg': 'There is nothing to undo there.'}
+    if which: out = undo(JUKE, int(which)) if which.isdigit() else {'ok': False, 'msg': 'There is nothing to undo there.'}
     else:
         out = {'ok': True, 'changed': {}}
         if similar.enabled():

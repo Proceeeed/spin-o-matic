@@ -23,40 +23,34 @@ class Report(unittest.TestCase):
         self.assertEqual(B.health(), {'songs': 8, 'no genre': 2, 'no year': 2, 'no MusicBrainz id': 2})
     def test_every_song_left_out_has_one_reason(self):
         why = collections.Counter()
-        got = B.pool({'any_genre': True, 'min_listens': 0}, why=why)
+        got = B.pool({}, why=why)
         self.assertEqual((len(got), dict(why)), (8, {'no title or artist': 1}))
     def test_genres_are_the_librarys_own(self):
         B.T['7']['Genre'] = 'Spoken Word'                       # Polka is music in its own right; spoken word is not
         why = collections.Counter()
-        B.pool({'min_listens': 0}, why=why)
-        self.assertEqual(why['no genre tag'], 2)
-        self.assertEqual(why['a genre that is not music (spoken word, sound effects)'], 1)
+        B.pool({}, why=why)
+        self.assertEqual(why['a genre that is not music (podcast, spoken word, sound effects)'], 1)
         self.assertEqual(J.genre_key('Polka'), 'polka'); self.assertIsNone(J.genre_key('Sound Effects'))
-    def test_genre_quotas_add_up_and_cap_the_big_genre(self):
-        q = J.genre_quotas({'indie': 5000, 'jazz': 300, 'polka': 40, 'tiny': 2}, 100)
-        self.assertEqual(sum(q.values()), 100); self.assertNotIn('tiny', q); self.assertLessEqual(max(q.values()), 60)
-        self.assertGreaterEqual(q['polka'], 1)
-        self.assertEqual(sum(J.genre_quotas({f'g{i}': 50 for i in range(300)}, 40).values()), 40)
 
 class Popularity(unittest.TestCase):
     def setUp(self):
-        self.keep = (B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN)
+        self.keep = (B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS)
         B.ok = lambda tid, t, allow=None: True
         B.T = {str(i): {'Name': f'S{i}', 'Artist': f'A{i % 7}', 'Album': 'x', 'L': 1000 * i, 'Plays': i % 4, 'Rating': 5 if i == 3 else 0} for i in range(1, 101)}
         B.listens = lambda t: t['L']; B._depth.clear()
     def tearDown(self):
-        B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN = self.keep; B._depth.clear()
-    def test_floors_are_percentiles_of_the_librarys_own_songs(self):
-        B.set_floors()
+        B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS = self.keep; B._depth.clear()
+    def test_well_known_is_a_percentile_of_the_librarys_own_songs(self):
+        B.set_floor()
         self.assertEqual(B.POP_MODE, 'percentile')
-        self.assertEqual((B.MIN_LISTENS, B.EXTRA_MIN), (60000, 85000))          # the 60th and 85th of 1000..100000
+        self.assertEqual(B.MIN_LISTENS, 60000)          # the 60th of 1000..100000
     def test_no_data_means_no_floor_and_own_signals_rank(self):
-        B.listens = lambda t: 0; B.set_floors()
-        self.assertEqual((B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN), ('none', 0, 0))
+        B.listens = lambda t: 0; B.set_floor()
+        self.assertEqual((B.POP_MODE, B.MIN_LISTENS), ('none', 0))
         self.assertGreater(B.score('3', B.T['3']), B.score('1', B.T['1']))       # the rated song outranks the unrated one
         self.assertFalse(B.below(B.T['1'], 99999))
     def test_a_song_without_data_is_not_turned_away_by_a_percentile_floor(self):
-        B.set_floors(); B.T['9']['L'] = 0
+        B.set_floor(); B.T['9']['L'] = 0
         self.assertFalse(B.below(B.T['9'], 60000)); self.assertTrue(B.below(B.T['5'], 60000))
 
 if __name__ == '__main__': unittest.main()

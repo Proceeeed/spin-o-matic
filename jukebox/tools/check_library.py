@@ -13,18 +13,18 @@ def main():
     if not J.sources.available(db): sys.exit(f'No library: no Navidrome database at {db}, and no music server set up.')
     B.load(db)
     T = B.T
-    usable = {i: t for i, t in T.items() if B.ok(i, t)}
+    usable = dict(B.pool({}))
     artists = {}
     for i, t in usable.items(): artists.setdefault(J.artist_key(t), []).append(t)
-    two = sum(1 for v in artists.values() if len({J.norm(x['Name']) for x in v}) >= 2)
+    sizes = [len({J.norm(x['Name']) for x in v}) for v in artists.values()]      # different songs by each artist
+    two = cards1 = sum(1 for k in sizes if k >= 2)
+    cards3 = sum(min(3, k // 2) for k in sizes)
     ids = sum(1 for t in usable.values() if t.get('Recording') or t.get('ArtistMbid'))
     years = sum(1 for t in usable.values() if t.get('Year'))
-    cards1 = len(B.make_cards(B.pool({'any_genre': True, 'min_listens': 0}), {'min_listens': 0, 'max_per_artist': 1}))
-    cards3 = len(B.make_cards(B.pool({'any_genre': True, 'min_listens': 0}), {'min_listens': 0, 'max_per_artist': 3}))
     no_genre = sum(1 for t in usable.values() if not (t.get('Genre') or '').strip())
     xmas = sum(1 for t in T.values() if t.get('Holiday'))
-    mix = J.genre_mix(usable, lambda i, t: True)                                         # the library's own genres, as standard decks share the cards out
-    off = collections.Counter((t.get('Genre') or '').strip() for t in usable.values() if (t.get('Genre') or '').strip() and not J.genre_key(t.get('Genre')))
+    mix = J.genre_mix(usable, lambda i, t: True)
+    odd = collections.Counter(g for t in T.values() if (g := (t.get('Genre') or '').strip()) and (J.NOT_MUSIC.search(g) or g.lower() in J.HIDDEN))      # kept off unless the host lets them on
     top_share = round(100 * max(mix.values()) / max(1, sum(mix.values()))) if mix else 0
     uname = J.navidrome_account(db)[1]
     starred = sum(1 for t in usable.values() if t.get('Starred'))
@@ -34,7 +34,7 @@ def main():
     hints = genre_hints(usable) if similar.enabled() else []
     verdict = 'plenty' if cards1 >= 2 * B.TOTAL else 'enough' if cards1 >= B.TOTAL else 'tight' if cards3 >= B.TOTAL else 'small'
     real.write(json.dumps({'ok': True, 'songs': len(T), 'usable': len(usable), 'artists': len(artists), 'artists_two': two, 'no_genre': no_genre,
-        'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
+        'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genre_names': sorted({(t.get('Genre') or '').strip() for t in usable.values()} - {''}, key=str.lower), 'not_music': [{'name': g, 'songs': n, 'off': not J.genre_key(g)} for g, n in odd.most_common()], 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
         'account': uname, 'accounts': [u[1] for u in J.navidrome_users(db)], 'starred': starred, 'rated': rated, 'played': played,
         'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES)), 'genre_hints': hints}))
 

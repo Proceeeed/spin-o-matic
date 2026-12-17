@@ -110,9 +110,9 @@ on a Mac or Windows has not been tried yet.
    A router can hand the computer a new one after a restart, so reserve its address in the router to keep bookmarks working.
 3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
-**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token and about 8 without one,
-and measuring the volume of all the included decks about 15 more. Volume is measured in the background: a deck is ready as soon as it is built, and the builder and the 111 window show how far the measuring has got. Smaller libraries are quicker, and without a token there is
-nothing to look up. You do this once; later builds reuse what was looked up.
+**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token, which is the
+popularity lookup, and well under a minute without one. Later builds reuse what was looked up and take seconds. Two things carry on in the background while the jukebox
+plays: evening out the volume, and looking up first-release years for songs whose tags do not settle it. The decks are corrected as the years come in.
 
 **The screen.** Any screen with a web browser works: a tablet, laptop, monitor or TV. It is for landscape screens, from 4:3 (an iPad) to
 16:9. The jukebox draws a fixed-size stage and scales it to fit, with dark bars where the screen is a different shape, and on a very wide
@@ -134,19 +134,21 @@ address or a home network name; if you use a domain of your own, add it to `JUKE
   songs, off every deck from the next build on. Not answering means no. The Library tab of the builder lists what is blocked and lets it back in.
 
 ## What decks leave out
-The Library tab of the builder page (`builder.html`, behind the host PIN) shows all of this for your library.
-- **Not music:** genres such as podcast, spoken word and sound effects are kept off standard decks.
-- **Christmas and holiday songs:** kept off the regular decks, and the Holiday deck uses them. A setting (`skip_genres`) and a box on the Settings tab.
+The Library tab of the builder page (`builder.html`, behind the host PIN) lists what is left off, from your own library, with the number of songs. Untick
+anything you want to hear.
+- **Christmas and holiday songs:** kept off decks that do not ask for them. The Holiday deck does.
+- **Not music:** genres such as podcast, spoken word and sound effects, unless you choose that genre for a deck.
+- **Any other genre you choose:** under the list, "Leave off another genre" offers the genres in your library.
 - **Blocked songs and artists:** see 86 above.
 - **Songs with no genre or year tag:** only when a deck filters by that tag. The preview says how many were left out and why.
 
-Standard decks follow your library's own genres, not a fixed list. Each genre gets a share of the cards by how much of it you have, so a
-small genre still has a place and none takes more than about 15% of a deck. Songs must also be well known enough to be an A-side: in the top
-40% of your library's songs that have popularity data. Without any popularity data, songs rank by your stars, ratings and plays instead.
+Live songs, remixes and demos are not left out. When you own more than one version of a song, the studio version usually goes first.
+
+Decks ranked by popularity take the best-known songs first. Without any popularity data, songs rank by your stars, ratings and plays instead.
 
 ## Settings
 The Settings tab of the builder page (behind the host PIN) holds the ListenBrainz token (add, test or remove it), the music folder and Navidrome
-database, the music server sign-in and whether to send plays to it, whose stars and plays to use, the Christmas setting and the host PIN. A saved token is never shown again. In Docker the two folders are set in
+database, the music server sign-in and whether to send plays to it, whose stars and plays to use, and the host PIN. A saved token is never shown again. In Docker the two folders are set in
 the compose file, so the page shows them but cannot change them.
 
 ## Building your own decks
@@ -179,8 +181,9 @@ A decade deck is only as good as the years in your tags, which is why none comes
 that release's year, not the song's: a 1990 "Remasters" album full of songs from the 1970s puts them in a 1990s deck.
 
 How the jukebox reads a year: a song's **original date** tag counts first, then its album year. On a compilation, a date that only repeats the
-release year is not trusted, and the original album in your own library, when it is there, dates the song. A full build (with a ListenBrainz
-token) also asks MusicBrainz for the date each recording first came out on any release.
+release year is not trusted, and the original album in your own library, when it is there, dates the song. For songs that leaves unsettled, the jukebox
+asks MusicBrainz in the background when the recording first came out: the songs on your decks first, then the rest of the library, which can take a day or more. It
+puts the right year on the strip, and on a deck that keeps to certain years it replaces a song that turns out not to be from them.
 
 To get correct years into the files themselves:
 - Look at the **Library tab**: it counts the songs with no year.
@@ -191,8 +194,8 @@ To get correct years into the files themselves:
 Then rebuild the deck, and use its preview to see the years.
 
 ## What it sends out
-Building decks sends artist and song names or MusicBrainz identifiers to MusicBrainz and, if you gave a token, to ListenBrainz, to look up
-popularity and release years. With similar-artist matches on, ListenBrainz is also asked about artist ids. A music server you sign in to hears from it too, and gets your plays only if you turned that on. Nothing else
+Artist and song names or MusicBrainz identifiers are sent to MusicBrainz and ListenBrainz to look up release years and, if you gave a token,
+popularity. With similar-artist matches on, ListenBrainz is also asked about artist ids. A music server you sign in to hears from it too, and gets your plays only if you turned that on. Nothing else
 leaves your computer. Your music files are never changed or uploaded.
 
 ## Where it is going

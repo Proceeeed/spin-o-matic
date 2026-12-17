@@ -33,10 +33,10 @@ class Scores(unittest.TestCase):
 
 class Rules(unittest.TestCase):
     def test_a_recipe_that_chose_its_own_fill_keeps_it(self):
-        self.assertTrue(improve_deck.takes_matches({}))
-        self.assertTrue(improve_deck.takes_matches({'schema': 2, 'short': 'similar'}))
-        for short in ('random', 'playlists', 'round'):
-            self.assertFalse(improve_deck.takes_matches({'schema': 2, 'short': short}))
+        self.assertTrue(improve_deck.takes_matches({'short': 'filler'}))
+        self.assertTrue(improve_deck.takes_matches({'short': 'similar'}))
+        for short in ('ask', 'random', 'playlists', 'round'):
+            self.assertFalse(improve_deck.takes_matches({'short': short}))
 
     def test_a_deck_has_at_most_240_cards(self):
         _, problems, _ = R.normalize({'schema': 2, 'id': 'x', 'name': 'X', 'cards': 250})
@@ -57,7 +57,7 @@ class Filling(unittest.TestCase):
 
     def fill(self, on):
         sc = B.scorer('popularity', 1)
-        main, _ = B.v2_cards([x for x in self.T.items() if x[1]['Artist'] == 'Seed'], sc)
+        main, _ = B.make_cards([x for x in self.T.items() if x[1]['Artist'] == 'Seed'], sc)
         r = {'name': 'T', 'short': 'similar', 'cards': 2}
         with mock.patch.object(similar, 'enabled', return_value=on), contextlib.redirect_stdout(io.StringIO()):
             deck, _ = B.fill_short(r, main, 2, 1, sc)

@@ -6,7 +6,7 @@ One process, standard library only:
   * plays files with mpv (driven over its JSON IPC socket) straight from the music folder,
   * serves the iPad page (jukebox/prototype) and a small JSON API under /api.
 
-Deck songs are resolved with data/tracks/<deck>.json, written by tools/map_tracks.py (Navidrome track id + file path).
+Deck songs are resolved with data/tracks/<deck>.json, written by tools/build_decks.py (Navidrome track id + file path).
 
 API (all JSON; picking songs needs no login). Requests are only taken from the jukebox's own pages (see Handler): another website
 open in someone's browser is refused.
@@ -25,7 +25,7 @@ The deck builder (host only, see host_api.py): off until personal/settings.json 
   GET  /api/setup/status           -> what is still missing for a working jukebox (public: only yes/no)
   POST /api/setup/pin {pin}        -> first run only, while no PIN is set: choose the host PIN
   GET  /api/host/health            -> the library check in plain numbers
-  POST /api/host/settings {navidrome_user}  -> whose stars, ratings and plays to read
+  POST /api/host/settings {navidrome_user}, {keep_christmas_off} or {genre, keep_off}  -> whose stars and plays to read; what decks leave off
   POST /api/host/setup {music_path, navidrome_db, listenbrainz_token}  -> check them, keep them in .env
   GET  /api/host/find              -> Navidrome libraries found on this computer
   GET  /api/host/browse?path=      -> the folders in a folder, for the Browse button
@@ -367,7 +367,7 @@ class Jukebox:
         raw = open(os.path.join(DECKS, deck_id + '.json'), 'rb').read()
         d, stamp, ok = json.loads(raw.decode('utf-8')), hashlib.sha1(raw).hexdigest(), True
         try: m = json.load(open(os.path.join(TRACKS, deck_id + '.json'), encoding='utf-8'))
-        except OSError: m, ok = {'tracks': {}}, False; log('no track map for', deck_id, '- run tools/refresh_deck.py')
+        except OSError: m, ok = {'tracks': {}}, False; log('no track map for', deck_id, '- rebuild it')
         if m.get('stamp') and m['stamp'] != stamp:
             m, ok = {'tracks': {}}, False; log('the track map for', deck_id, 'is for a different version of the deck; not using it')
         return d, m.get('tracks', {}), stamp, ok, self._mtimes(deck_id)
@@ -378,7 +378,7 @@ class Jukebox:
         self.recent = []
 
     def maybe_reload(self):
-        """A rebuild (tools/refresh_deck.py) replaced the deck files: start using them. The queue and replay memory stay."""
+        """A rebuild (tools/build_decks.py) replaced the deck files: start using them. The queue and replay memory stay."""
         mt = self._mtimes(self.deck_id)
         if mt == self._mt: return
         try: d, tracks, stamp, ok, mt = self._read_deck(self.deck_id)
@@ -540,17 +540,21 @@ class Jukebox:
             self.refresh_preload(force=True); self._persist()
 
     def improve_round(self, busy):
-        """Look up what is missing, then, at a quiet moment, swap filler cards. `busy` says whether a deck build is running."""
-        if not similar.enabled() or busy(): return
-        self.tool(['similar.py'], 3600)
-        if not self.quiet() or busy() or not self.eighty.acquire(blocking=False): return
-        try: out = self.tool(['improve_deck.py'], 900)
-        finally: self.eighty.release()
-        try: changed = json.loads(out)['changed']
-        except (ValueError, KeyError): return
-        if changed:
-            self.released(changed); host_api.start_leveling()
-            log('similar-artist matches: swapped', {d: len(c) // 2 for d, c in changed.items()}, 'cards')
+        """Look up what is missing, then, at a quiet moment, put it to use on the decks: first-release years, and, if the host turned it on,
+        similar artists for the filler. `busy` says whether a deck build is running."""
+        for name, look, use in (('years', ['years.py'], ['years.py', '--apply']), ('similar-artist matches', ['similar.py'], ['improve_deck.py'])):
+            if busy(): return
+            if look[0] == 'similar.py' and not similar.enabled(): continue
+            self.tool(look, 3600)
+            if not self.quiet() or busy() or not self.eighty.acquire(blocking=False): return
+            try: out = self.tool(use, 900)
+            finally: self.eighty.release()
+            try: changed = json.loads(out)['changed']
+            except (ValueError, KeyError): continue
+            with self.lock: self.maybe_reload()                  # corrected years alone change no codes
+            if changed:
+                self.released(changed); host_api.start_leveling()
+                log(name + ': swapped', {d: len(c) // 2 for d, c in changed.items()}, 'cards')
 
     def undo_swap(self, swap_id):
         if not self.eighty.acquire(blocking=False): return False, 'Busy changing a card. Try again in a moment.'
@@ -861,7 +865,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith('/api/host/'):
             if p == '/api/host/login': code, obj = HOST.login(body.get('pin', ''))
             elif not self.host_ok(): return
-            elif p == '/api/host/settings': code, obj = HOST.set_skip(bool(body['keep_christmas_off'])) if 'keep_christmas_off' in body else HOST.set_account(body.get('navidrome_user', ''))
+            elif p == '/api/host/settings': code, obj = HOST.set_skip(bool(body['keep_christmas_off'])) if 'keep_christmas_off' in body else HOST.set_genre(body['genre'], bool(body.get('keep_off'))) if 'genre' in body else HOST.set_account(body.get('navidrome_user', ''))
             elif p == '/api/host/server': code, obj = HOST.set_server(body.get('url', ''), body.get('user', ''), body.get('password', ''), save=not body.get('test'), music_path=body.get('music_path', ''))
             elif p == '/api/host/similar': code, obj = HOST.set_similar(bool(body.get('on')))
             elif p == '/api/host/undo-swap':

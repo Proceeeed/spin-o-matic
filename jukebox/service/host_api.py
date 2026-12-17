@@ -1,7 +1,7 @@
 """The deck builder's host side: PIN login, the library's sources, a preview, builds and deleting a deck.
 
 Used by jukebox_service.py under /api/host/. Standard library only. The heavy work (reading the library, building cards) runs in
-separate processes (tools/builder_api.py, tools/build_decks.py, tools/refresh_deck.py) so the service that plays the music stays small
+separate processes (tools/builder_api.py, tools/build_decks.py) so the service that plays the music stays small
 and a failure in the builder never touches the music.
 
 The builder is for the host, not the guests. It stays OFF until personal/settings.json has {"host_pin": "..."}. Logging in gives a token
@@ -188,9 +188,9 @@ class Host:
         quick = bool(config.env('LISTENBRAINZ_TOKEN'))
         with self.lock:
             if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']})."}
-            self._start(rid, False, None, quick=quick, allow_missing=True)      # a first look matters more than a few songs without a file
+            self._start(rid, False, None, quick=quick)
             self.job['expect'] = ('A few minutes: it looks up the most listened-to artists first. The other decks can be built later.' if quick else
-                                  'About ten minutes on a library of 29,000 songs, less on a smaller one. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
+                                  'Usually under a minute. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
         return 200, {'ok': True, 'job': self.status()[1]}
 
     def finish_setup(self):
@@ -235,6 +235,18 @@ class Host:
         write_settings({'skip_genres': 'christmas|holiday' if keep_off else ''})
         return 200, {'ok': True, 'keep_christmas_off': bool(keep_off)}
 
+    def set_genre(self, name, keep_off):
+        """Keep a genre off the decks, or let it on. A not-music genre is off unless let on; any other genre is on unless hidden."""
+        if not isinstance(name, str) or not name.strip(): return 400, {'ok': False, 'msg': 'No such genre.'}
+        g = name.strip().lower()
+        if re.search(config.not_music_genres() or r'(?!)', g, re.I):
+            allowed = config.allowed_genres() - {g}
+            write_settings({'allowed_genres': sorted(allowed if keep_off else allowed | {g})})
+        else:
+            hidden = config.hidden_genres() - {g}
+            write_settings({'hidden_genres': sorted(hidden | {g} if keep_off else hidden)})
+        return 200, {'ok': True}
+
     def set_account(self, name):
         """Choose whose stars, ratings and play counts are read ("" for none)."""
         name = str(name or '').strip()
@@ -252,7 +264,7 @@ class Host:
         out, _ = run_tool([os.path.join(TOOLS, 'builder_api.py'), 'accounts'], timeout=60)
         return 200, {'ok': True, 'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'music_path': config.env('MUSIC_PATH'), 'navidrome_db': config.navidrome_db(),
                      'accounts': (out or {}).get('accounts', []), 'account': config.navidrome_user() or '',
-                     'keep_christmas_off': bool(config.skip_genres()), 'fixed': fixed_outside(), 'server': self._server_view(),
+                     'fixed': fixed_outside(), 'server': self._server_view(),
                      'write_back': write_back.enabled(), 'similar': similar.enabled()}
 
     # ---- similar-artist matches -----------------------------------------------------------------------------------------
@@ -400,8 +412,7 @@ class Host:
             except (OSError, ValueError): pass
             if entry['own'] and not entry['built_in']:
                 try:
-                    with open(own, encoding='utf-8') as f: recipe = json.load(f)
-                    if recipe.get('schema') == 2: entry['recipe'] = recipe          # older recipes are rebuilt, not edited here
+                    with open(own, encoding='utf-8') as f: entry['recipe'] = json.load(f)
                 except (OSError, ValueError): pass
             out.append(entry)
         have = {d['id'] for d in index['decks']}
@@ -450,13 +461,13 @@ class Host:
             self._start(deck_id, lookup, None)
         return 200, {'ok': True, 'job': self.status()[1]}
 
-    def _start(self, rid, lookup, recipe_file, quick=False, allow_missing=False):
-        """Start refresh_deck.py in the background. The caller holds the lock."""
-        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
+    def _start(self, rid, lookup, recipe_file, quick=False):
+        """Start build_decks.py in the background. The caller holds the lock."""
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else [])
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
                     'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
-                               else 'A few minutes: it builds the deck and finds each song\'s file.')}
+                               else 'Usually under a minute.')}
         threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
 
     def _watch(self, proc):

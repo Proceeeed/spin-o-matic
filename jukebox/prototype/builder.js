@@ -101,13 +101,13 @@ $('decksView').addEventListener('click', async (e) => {
 
 /* ---------- the new-deck steps ---------- */
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
-let m = null, step = 0, sources = null, preview = null, forceShort = false;
+let m = null, step = 0, sources = null, preview = null, forceShort = 0;         // forceShort: the cards a preview found, when that was too few
 
 const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
-  m = model || freshModel(); step = 0; preview = null; forceShort = false;
+  m = model || freshModel(); step = 0; preview = null; forceShort = 0;
   $('panel').innerHTML = '<p>Reading the library…</p>'; renderSteps();
   if (!sources) {
     const { status, data } = await host('sources');
@@ -166,7 +166,7 @@ function sourceSongs() {
 }
 const estCards = () => { const s = sourceSongs(); return s === Infinity ? Infinity : Math.floor(s / 2 * 0.93); };
 const cards = () => m.pages * 10;
-const needsShort = () => m.srcType !== 'library' && (forceShort || estCards() < cards());
+const needsShort = () => forceShort || estCards() < cards();
 
 /* 1. Source */
 function stepSource() {
@@ -181,8 +181,8 @@ function stepSource() {
     ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}`;
 }
 const popText = (p) => !p.mode ? '' :
-  p.mode === 'none' ? 'No popularity data yet, so standard decks rank songs by what this library knows: your stars, ratings and plays, how much of each artist you own, and a song\'s place on its album. A free ListenBrainz token, with a rebuild, adds what the world listens to.'
-  : `${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data. Standard decks take an A-side from the top 40% of them (${fmt(p.a_side)} listens or more in this library) and a second or third card by one artist from the top 15% (${fmt(p.second_card)}). Songs with no data are ranked by your own plays and ratings and are not turned away.`;
+  p.mode === 'none' ? 'No popularity data yet, so decks rank songs by what this library knows: your stars, ratings and plays, how much of each artist you own, and a song\'s place on its album. A free ListenBrainz token, with a rebuild, adds what the world listens to.'
+  : `${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data. Decks ranked by popularity take the best-known first. Songs with no data are ranked by your own plays and ratings and are not turned away.`;
 /* 2. Filters */
 const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);
 function genrePicker() {
@@ -202,7 +202,7 @@ function stepFilters() {
     <div class="row"><label>Years</label><input type="number" data-f="yearFrom" value="${esc(m.yearFrom)}" placeholder="from" style="width:110px"> to <input type="number" data-f="yearTo" value="${esc(m.yearTo)}" placeholder="to" style="width:110px"></div>
     <p class="hint" style="margin:-4px 0 10px;color:var(--dim);font-size:.9em">Years come from your files' tags: the original date when there is one, otherwise the album's year.
       Compilations and reissues often carry the wrong year (a 1990 "Remasters" album holding songs from the 1970s). The Library tab shows how many
-      songs have no year; a full build also asks MusicBrainz for each song's first release date, and tagging your files with MusicBrainz Picard fixes the source.</p>
+      songs have no year. The jukebox also asks MusicBrainz for first release dates, in the background, and corrects the decks. Tagging your files with MusicBrainz Picard fixes the source.</p>
     ${genrePicker()}
     <div class="row"><label>Or type words</label><input type="text" data-f="genre" value="${esc(m.genre)}" placeholder="rock, punk, christmas (matches any of a song's genres)" style="flex:1;min-width:260px"></div>
     <div class="row"><label>Leave out artists</label><input type="text" data-f="exclude" value="${esc(m.exclude)}" placeholder="names, separated by commas" style="flex:1;min-width:260px"></div>
@@ -225,8 +225,8 @@ function stepSize() {
   const est = estCards(), c = cards(), page = (n) => `${n} page${n > 1 ? 's' : ''}`;
   let short = '';
   if (needsShort()) {
-    const have = est === Infinity ? 0 : est, round = Math.floor(have / 10) * 10, others = sources.playlists.filter((p) => !m.playlists.includes(p.name));
-    short = `<div class="note">${forceShort ? 'The preview found too few songs' : `This source gives about ${have} cards`} for ${c} cards. What should happen?</div>
+    const have = forceShort || est, round = Math.floor(have / 10) * 10, others = sources.playlists.filter((p) => !m.playlists.includes(p.name));
+    short = `<div class="note">${forceShort ? `The preview found ${have} cards, too few` : `This source gives about ${have} cards`} for ${c} cards. What should happen?</div>
       ${opt('short', 'round', m.short === 'round', 'Make the deck smaller', round >= 20 ? `About ${round} cards (${page(round / 10)}).` : 'Not possible: a deck needs at least 20 cards (2 pages, 40 songs).', '', round < 20)}
       ${opt('short', 'playlists', m.short === 'playlists', 'Add songs from other playlists', 'Chosen by the ranking you picked.', m.short === 'playlists' ? others.map((p) => `<label class="pick"><input type="checkbox" data-f="shortList" value="${esc(p.name)}" ${m.shortList.includes(p.name) ? 'checked' : ''}> ${esc(p.name)} <small>(${p.songs} songs)</small></label>`).join('') || '<small>No other playlists.</small>' : '', !others.length)}
       ${opt('short', 'random', m.short === 'random', 'Fill with random songs', 'Random songs from the whole library.')}
@@ -269,7 +269,7 @@ async function runPreview() {
   if (mine !== pvToken || step !== 4) return;
   const st = $('pvStatus'); if (!st) return;
   if (!data.ok) {
-    if (data.short) { forceShort = true; step = 3; renderStep(); $('stepMsg').textContent = 'The source is smaller than the deck. Choose what to do.'; return; }
+    if (data.short) { forceShort = data.short.have || 1; step = 3; renderStep(); $('stepMsg').textContent = 'The source is smaller than the deck. Choose what to do.'; return; }
     st.innerHTML = `<span class="note" style="display:block">${esc((data.problems || [data.msg || 'The preview failed.']).join(' '))}</span>`; return;
   }
   preview = data; if (data.seed != null) m.seed = data.seed;                 // the same seed builds the deck you are looking at
@@ -315,7 +315,7 @@ function problemHere() {
   if (step === 3 && needsShort()) {
     if (!['round', 'playlists', 'random', 'similar'].includes(m.short)) return 'Choose what to do about the short source.';
     if (m.short === 'playlists' && !m.shortList.length) return 'Tick at least one playlist to add from.';
-    if (m.short === 'round' && Math.floor(estCards() / 10) * 10 < 20 && !forceShort) return 'Too few songs to round down. Choose another option.';
+    if (m.short === 'round' && (forceShort || estCards()) < 20) return 'Too few songs to round down. Choose another option.';
   }
   return '';
 }
@@ -329,13 +329,13 @@ $('prev').addEventListener('click', () => { step = Math.max(0, step - 1); render
 function field(e) {
   const t = e.target, f = t.dataset.f; if (!f) return;
   const v = t.type === 'checkbox' ? t.checked : t.value;
-  if (f === 'holiday') { m.holiday = v; m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return; }
+  if (f === 'holiday') { m.holiday = v; m.seed = null; forceShort = 0; $('gpCount').textContent = genreCountText(); return; }
   if (f === 'genreAll') { m.genreAll = v; renderStep(); return; }
   if (f === 'genreFind') { const q = v.trim().toLowerCase(); document.querySelectorAll('#gpList .gp').forEach((l) => { l.hidden = !!q && !l.dataset.n.includes(q); }); return; }
   if (f === 'genrePick') {
     const i = m.genrePick.indexOf(t.value);
     if (v && i < 0) m.genrePick.push(t.value); if (!v && i >= 0) m.genrePick.splice(i, 1);
-    m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return;
+    m.seed = null; forceShort = 0; $('gpCount').textContent = genreCountText(); return;
   }
   if (f === 'playlist' || f === 'shortList') {
     const list = f === 'playlist' ? m.playlists : m.shortList, i = list.indexOf(t.value);
@@ -343,13 +343,13 @@ function field(e) {
   } else if (f === 'minRating') m.minRating = +v;
   else if (f === 'srcType') { m.srcType = v; if (v === 'starred' || v === 'rating') m.rank = 'stars'; m.seed = null; }
   else m[f] = v;
-  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = false; m.seed = null; }
+  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = 0; m.seed = null; }
   if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT') && f !== 'lookup') { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
 }
 $('panel').addEventListener('input', field); $('panel').addEventListener('change', field);
 $('panel').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
-  if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = false; renderStep(); }
+  if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = 0; renderStep(); }
   else if (b.dataset.act === 'reshuffle') { m.seed = null; renderStep(); }
   else if (b.dataset.act === 'install') {
     if (!m.name.trim()) { $('installMsg').textContent = 'Give the deck a name first.'; return; }
@@ -400,7 +400,18 @@ function gapRow(label, n, usable, cost) {
   const pct = Math.round(n * 100 / Math.max(1, usable)), lvl = pct >= 25 ? 'bad' : pct >= 5 ? 'warn' : 'ok';
   return `<tr class="lvl-${lvl}"><td>${fmt(n)}</td><td><b>${label}</b> · ${pct}%<br><small>${cost}</small></td></tr>`;
 }
-function healthHtml(d, choose) {                    // choose: setup offers the choices here; later they are on the Settings tab
+/* What decks leave out unless asked, found in this library, each with a way back on. */
+function leftOffHtml(d) {
+  const row = (attr, off, name, n) => `<label class="pick"><input type="checkbox" ${attr} ${off ? 'checked' : ''}> <b>${esc(name)}</b> <small style="color:var(--dim)">${fmt(n)} song${n === 1 ? '' : 's'}</small></label>`;
+  const rows = (d.christmas ? row('data-off="xmas"', !!d.skip_genres, 'Christmas and holiday songs', d.christmas) : '') + (d.not_music || []).map((g) => row(`data-off="genre" value="${esc(g.name)}"`, g.off, g.name, g.songs)).join('');
+  return `<h3>Left off your decks</h3>
+    ${rows ? `<p>These are in your library, and the ticked ones stay off every deck unless the deck asks for that genre. Untick any you want to hear.</p>${rows}<p class="msg" id="offMsg" role="status"></p>`
+      : '<p>Nothing. Christmas songs, podcasts, spoken word and the like would be listed here, but this library has none.</p>'}
+    <div class="row"><label for="offPick">Leave off another genre</label><select id="offPick"><option value="">Choose a genre</option>${(d.genre_names || []).filter((g) => !(d.not_music || []).some((x) => x.name === g)).map((g) => `<option>${esc(g)}</option>`).join('')}</select>
+      <button class="btn" id="offAdd">Leave it off</button></div>${rows ? '' : '<p class="msg" id="offMsg" role="status"></p>'}
+    <p><small style="color:var(--dim)">Live songs, remixes and demos are not left off. When you own more than one version of a song, the studio version usually goes first.</small></p>`;
+}
+function healthHtml(d, choose) {                    // choose: setup asks about the account here; later it is on the Settings tab
   const acc = choose && ((d.accounts || []).length > 1 || d.account) ? `<h3>Whose stars, ratings and plays</h3>
     <p><select id="acct"><option value="">Nobody's (do not use them)</option>${(d.accounts || []).map((a) => `<option ${a === d.account ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
     <small style="color:var(--dim)"> Navidrome keeps stars, ratings and play counts per account.</small></p><p class="msg" id="acctMsg" role="status"></p>` : '';
@@ -408,24 +419,29 @@ function healthHtml(d, choose) {                    // choose: setup offers the 
     <p>${fmt(d.usable)} songs by ${fmt(d.artists)} artists can go on a deck (${fmt(d.artists_two)} artists have two or more songs). A full deck is ${d.need} cards; this library can make about ${fmt(d.cards_one)} with one card per artist, or ${fmt(d.cards_three)} with up to three.</p>
     <h3>Gaps in the tags</h3><div class="report"><table>
       ${gapRow('No genre', d.no_genre, d.usable, "Can't go on a deck that filters by genre (Goth, Hip-Hop). Decks that don't filter by genre still use them.")}
-      ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck unless MusicBrainz knows the year. The builder asks it when it can.")}
+      ${gapRow('No year', d.no_year, d.usable, "Can't go on a decade deck unless MusicBrainz knows the year. The jukebox asks it in the background.")}
       ${gapRow('No MusicBrainz id', d.no_id, d.usable, 'Popularity is looked up by artist and title instead: slower, and it can miss songs. Tagging with MusicBrainz Picard or beets fixes it.')}
     </table></div>
     <h3>Popularity</h3><p>${popText(d.popularity || {})}</p>
-    <h3>Genres</h3><p>Standard decks follow your library's own genres: ${fmt(d.genres_used || 0)} of them, shared out by size so a small genre still gets a place and none takes more than about 15% of a deck. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.
-      ${Object.keys(d.genres_not_music || {}).length ? `<br><small style="color:var(--dim)">Kept off as not music: ${Object.entries(d.genres_not_music).map(([g, n]) => `${esc(g)} (${fmt(n)})`).join(', ')}.</small>` : ''}</p>
-    <h3>Left out on purpose</h3>${choose ? `<p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
-      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
-      : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab.</p>`}
+    <h3>Genres</h3><p>Your library has ${fmt(d.genres_used || 0)} genres. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.</p>
+    ${leftOffHtml(d)}
     ${(d.genre_hints || []).length ? `<h3>Genres you might add</h3><p>These artists have songs with no genre. This is the genre of the artists their listeners also play. Nothing is written to your files.</p><div class="report"><table>${d.genre_hints.map((h) => `<tr><td>${esc(h.artist)}</td><td>${fmt(h.songs)} songs</td><td>${esc(h.genre)}</td></tr>`).join('')}</table></div>` : ''}
     <h3>Your own listening</h3><p>${fmt(d.starred)} starred · ${fmt(d.rated)} rated · ${fmt(d.played)} played. Used by decks ranked by stars or plays.</p>${acc}
     ${(d.notes || []).length ? `<div class="note">${esc(d.notes.join(' '))}</div>` : ''}`;
 }
 function wireAccount(box) {
-  const x = box.querySelector('#xmasOff');
-  if (x) x.addEventListener('change', async () => {
-    const { data } = await host('settings', { keep_christmas_off: x.checked });
-    box.querySelector('#xmasMsg').textContent = data.ok ? 'Saved. New builds and previews will follow it.' : (data.msg || 'Could not save.');
+  box.querySelectorAll('input[data-off]').forEach((x) => x.addEventListener('change', async () => {
+    const { data } = await host('settings', x.dataset.off === 'xmas' ? { keep_christmas_off: x.checked } : { genre: x.value, keep_off: x.checked });
+    if (!data.ok) x.checked = !x.checked;
+    box.querySelector('#offMsg').textContent = data.ok ? 'Saved. New builds and previews will follow it.' : (data.msg || 'Could not save.');
+    sources = null;                                                // the new-deck steps say what is left off
+  }));
+  const add = box.querySelector('#offAdd');
+  if (add) add.addEventListener('click', async () => {
+    const g = box.querySelector('#offPick').value; if (!g) return;
+    const { data } = await host('settings', { genre: g, keep_off: true });
+    sources = null;
+    if (data.ok) box === $('libraryView') ? showLibrary() : renderSetup(); else box.querySelector('#offMsg').textContent = data.msg || 'Could not save.';
   });
   const sel = box.querySelector('#acct'); if (!sel) return;
   sel.addEventListener('change', async () => {
@@ -485,9 +501,6 @@ async function showSettings(note) {
     <p><label><input type="checkbox" id="stSimilar" ${c.similar ? 'checked' : ''}> Improve filler with similar-artist matches</label></p>
     <p><small style="color:var(--dim)">Filler is what tops up a deck that runs short. With this on, the jukebox asks ListenBrainz which artists go with yours, sending only their public MusicBrainz ids (no account or token needed), and swaps filler cards for songs by those artists when nothing is queued. The Library tab lists each swap, with undo. Decks built before this need one rebuild.</small></p>
     <p class="msg" id="mSimilar" role="status"></p>
-    <h3>Christmas and holiday songs</h3>
-    <p><label><input type="checkbox" id="stXmas" ${c.keep_christmas_off ? 'checked' : ''}> Keep them off the regular decks</label></p>
-    <p class="msg" id="mXmas" role="status"></p>
     <h3>Host PIN</h3>
     ${field('stPinNow', 'Present PIN', 'password', '', 'inputmode="numeric"')}
     ${field('stPinNew', 'New PIN', 'password', '', 'inputmode="numeric" placeholder="6 or more is safest"')}
@@ -528,7 +541,6 @@ async function showSettings(note) {
   $('stAcct').addEventListener('change', async () => { say('mAcct', (await host('settings', { navidrome_user: $('stAcct').value })).data); sources = null; });
   $('stSimilar').addEventListener('change', async () => { say('mSimilar', (await host('similar', { on: $('stSimilar').checked })).data); });
   $('stBack').addEventListener('change', async () => { say('mBack', (await host('write-back', { on: $('stBack').checked })).data); });
-  $('stXmas').addEventListener('change', async () => { say('mXmas', (await host('settings', { keep_christmas_off: $('stXmas').checked })).data); sources = null; });
 }
 
 /* Filler cards swapped for similar artists, each with a way back. */

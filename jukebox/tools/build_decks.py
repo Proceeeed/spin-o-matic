@@ -1,31 +1,21 @@
 """Build one deck recipe into data/decks/<id>.json, or preview a recipe.
 
-A deck is 240 cards (48 letters x 5: A-Z without I and O, then AA-ZZ), each card = an A-side and a B-side. The songs come from Navidrome's library. Cards are ranked by POPULARITY (ListenBrainz
-plays by everyone, found by MusicBrainz id: see jukelib.popularity); no playlist boosts or excludes a song.
-A song's year is the original release date in its tags; only songs from collections, or with no original date, are
-looked up on MusicBrainz (cached).
+Every deck is built the same way: the songs of the recipe's source that pass its filters, paired into cards (an A-side and a B-side),
+the best of them by the recipe's ranking, topped up the way the recipe says if they are too few, then spread over the pages. A deck is up
+to 240 cards (48 letters x 5: A-Z without I and O, then AA-ZZ). recipes/README.md lists what a recipe can say.
+A song's year is the original release date in its tags; for songs from collections, or with no original date, it is the earliest the library
+or a past lookup gives (years.py asks MusicBrainz in the background). Next to the deck goes its track map, data/tracks/<id>.json: which file each code plays.
 
-A recipe is a small JSON file (see recipes/README.md):
-  name, blurb, order            what the 111 window shows
-  quotas: "families"            share the cards among the library's genres instead of taking the best scores
-  genre, text                   a card pool: genre regex (the song's first genre), and/or a title/album regex
-  years: [from, to]             first-release year range
-  max_per_artist                repeat artists allowed (extra cards must be well known); they are spread >= 8 cards apart
-  min_listens                   the A-side must have this many listens
-  filler: {genre, min_listens}  what tops the deck up when the pool is short (default: the all-purpose mix)
-  main_max                      cap on cards taken from the pool (the rest is filler)
-  split_cards                   let songs by artists with only one song share a card (two-artist split)
-
-The service runs this, directly or through refresh_deck.py:
-  --only=ID [--out=DIR] [--lookup | --quick] [library]     build one deck
-  --preview=FILE [library]                                 try a recipe file: JSON on stdout, nothing written
+The service runs this:
+  build_decks.py ID [--lookup | --quick]     build one deck, install it and put it on the deck list
+  build_decks.py --preview=FILE              try a recipe file: JSON on stdout, nothing written
 --lookup fetches popularity for pool artists not cached yet (needs the token). --quick looks up only the 300 artists with the
-most songs (minutes, not an hour), for a first deck.
+most songs (minutes, not an hour), for a first deck. Nothing is written until the deck is complete, so a failed build leaves the old deck
+working; the playback service notices the new files by itself.
 """
 import sys, os, re, math, json, collections, hashlib, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import itertools
 import jukelib as J
 import sidedb
 import similar
@@ -35,21 +25,28 @@ ROOT = os.path.join(HERE, '..')
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 QUICK = '--quick' in sys.argv
 LOOKUP = '--lookup' in sys.argv or QUICK
-ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), None)
 PREVIEW = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--preview=')), None)   # a recipe file to try: nothing is written
-OUT_DIR = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--out=')), os.path.join(ROOT, 'data', 'decks'))
+DATA = os.path.join(ROOT, 'data')                              # decks/ and tracks/ go in here
 
 
-def put_json(path, obj, **kw):
+def write(path, text):
     """Write a file in one step (temp file, then rename), so the playback service never reads half a deck."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f: json.dump(obj, f, **kw)
-    os.replace(tmp, path)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f: f.write(text)
+    os.replace(path + '.tmp', path)
+
+def put_deck(folder, deck, tracks):
+    """Save a deck and its track map. The map carries the fingerprint of the deck file it belongs to, and the playback service refuses
+    a map for another version, so a rebuilt deck never plays songs from an old map. Map first, deck second."""
+    text = json.dumps(deck, ensure_ascii=False, indent=1)
+    write(os.path.join(folder, 'tracks', deck['id'] + '.json'),
+          json.dumps({'deck': deck['id'], 'stamp': hashlib.sha1(text.encode()).hexdigest(), 'tracks': tracks}, ensure_ascii=False, indent=1))
+    write(os.path.join(folder, 'decks', deck['id'] + '.json'), text)
+
 BASE = list('ABCDEFGHJKLMNPQRSTUVWXYZ')                     # A-Z without I and O
 LETTERS = BASE + [L + L for L in BASE]                    # then AA, BB ... ZZ: 48 columns of 5 cards = 480 songs
 TOTAL, GAP = len(LETTERS) * 5, 8                                # cards, same-artist spacing
-MIN_LISTENS, EXTRA_MIN, POP_MODE, POP_INFO = 0, 0, 'none', {}      # A-side floor, floor for a 2nd/3rd card by one artist; set by load() from the library itself
+MIN_LISTENS, POP_MODE, POP_INFO = 0, 'none', {}                # how many listens count as well known; set by load() from the library itself
 DB = None                                                    # the library file, set by load()
 EXTRA = {}                                                   # what the last deck wants saved in its file (the seed)
 NEVER, BLOCKED_SONGS = set(), set()                          # artist keys and songs blocked from every deck (see blocklist.py)
@@ -64,7 +61,7 @@ def load(library):
     T, ok = J.load_library(library)
     FAM_NAMES = J.artist_names(T, ok)
     POP = J.cache()['artists']
-    _depth.clear(); set_floors(); load_blocks()
+    _depth.clear(); set_floor(); load_blocks()
 
 # Songs 86'd on the iPad (tools/eighty_six.py): {deck id: [[artist, title], ...]}. They stay out of that deck through rebuilds.
 BANNED_FILE = os.path.join(ROOT, 'data', '86.json')
@@ -96,17 +93,15 @@ def load_blocks():
     NEVER = {J.artist_key({'Artist': a}) for a in b['artists']}
     BLOCKED_SONGS = {song_key(a, t) for a, t in b['songs']}
 
-def set_floors():
-    """The popularity floors. By default they are percentiles of the library's own songs that have popularity data: an A-side must be in the
-    top 40%, a second or third card by one artist in the top 15%. With under 5% of songs having data there is nothing to measure, so no
-    floor applies and songs rank by the library's own signals."""
-    global MIN_LISTENS, EXTRA_MIN, POP_MODE, POP_INFO
+def set_floor():
+    """What counts as well known: the top 40% of the library's own songs that have popularity data. With under 5% of songs having data
+    there is nothing to measure, so songs rank by the library's own signals."""
+    global MIN_LISTENS, POP_MODE, POP_INFO
     music = [t for i, t in T.items() if ok(i, t)]
     vals = sorted(v for v in (listens(t) for t in music) if v > 0)
-    if len(vals) < 0.05 * max(1, len(music)): MIN_LISTENS = EXTRA_MIN = 0; POP_MODE = 'none'
-    else: MIN_LISTENS, EXTRA_MIN, POP_MODE = vals[int(.60 * (len(vals) - 1))], vals[int(.85 * (len(vals) - 1))], 'percentile'
-    POP_INFO = {'mode': POP_MODE, 'songs': len(music), 'with_data': len(vals), 'a_side': MIN_LISTENS, 'second_card': EXTRA_MIN,
-                'median': vals[len(vals) // 2] if vals else 0}
+    if len(vals) < 0.05 * max(1, len(music)): MIN_LISTENS, POP_MODE = 0, 'none'
+    else: MIN_LISTENS, POP_MODE = vals[int(.60 * (len(vals) - 1))], 'percentile'
+    POP_INFO = {'mode': POP_MODE, 'songs': len(music), 'with_data': len(vals)}
 
 _depth = {}
 def own_signal(t):
@@ -124,7 +119,7 @@ def score(tid, t):
     return own_signal(t)
 
 def below(t, floor):
-    """Is this song under a popularity floor? A song with no popularity data cannot be measured, so it passes."""
+    """Is this song less known than this? A song with no popularity data cannot be measured, so it passes."""
     L = listens(t)
     return 0 < L < floor
 
@@ -145,7 +140,6 @@ _holiday = J.config.recipes().get('holiday-cheer')
 XMAS = rx(json.load(open(_holiday)).get('text')) if _holiday else None
 def is_xmas(t, recipe):
     if t.get('Holiday') or J.CHRISTMAS.search(t.get('Genre') or ''): return True
-    if song_key(t['Artist'], t['Name']) in {song_key(a, n) for a, n in recipe.get('also', [])}: return True
     return bool(recipe.get('allow_genre') and XMAS and XMAS.search(t['Name'] + ' ' + (t.get('Album') or '')))
 
 # ---------- the pool of songs a recipe may draw from ----------
@@ -155,7 +149,6 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
     gax = rx(r.get('genre_any'))                                        # matched against every genre of a song, not only its first
     allow, bad_artists = rx(r.get('allow_genre')), {a.lower() for a in r.get('exclude_artist', [])}
     lo = (r.get('years') or [0])[0]
-    also = {song_key(a, t) for a, t in r.get('also', [])}              # songs named outright, whatever their words or genre
     out = []
     def no(reason):
         if why is not None: why[reason] += 1
@@ -172,9 +165,9 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if BANNED and song_key(t['Artist'], t['Name']) in BANNED: no("taken off with 86"); continue
         if J.spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue
         if gx or tx or gax:
-            if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
+            if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or '')))):
                 no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
-        elif not (r.get('any_genre') or J.genre_key(g)): no('no genre tag' if not g else 'a genre that is not music (spoken word, sound effects)'); continue
+        elif g and not J.genre_key(g): no('a genre that is not music (podcast, spoken word, sound effects)'); continue      # unless the recipe asks for it by name
         if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
         out.append((tid, t))
     return out
@@ -190,23 +183,22 @@ def health():
         h['no MusicBrainz id'] += not (t.get('ArtistMbid') or t.get('Recording'))
     return dict(h)
 
-def write_report(r, why, used, filler=0, fill_note=''):
+def write_report(why, used, filler):
     """What this deck left out and why. Printed, and saved in the deck file."""
     h = health()
     rep = {'library': h, 'left_out': dict(why.most_common()), 'songs_considered': used, 'filler_cards': filler}
-    if fill_note: rep['filler_note'] = fill_note
     EXTRA['report'] = rep
     pct = lambda k: f"{h[k]:,} ({h[k] * 100 // max(1, h['songs'])}%)"
     print(f"  report: {h['songs']:,} songs count as music; no genre {pct('no genre')}, no year {pct('no year')}, no MusicBrainz id {pct('no MusicBrainz id')}")
     print(f"          {used:,} songs could go on this deck" + (f"; {filler} cards were filler" if filler else ''))
     for k, n in why.most_common(): print(f"          left out: {n:,} {k}")
 
-def lookup_missing(songs, split):
-    """Fetch popularity for the pool's artists that are not cached (only artists that can make a card)."""
+def lookup_missing(songs):
+    """Fetch popularity for the pool's artists that are not cached."""
     by = collections.defaultdict(list)
     for tid, t in songs:
         if not t.get('ArtistMbid'): by[aname(t)].append(t['Name'])      # the rest are looked up by id, all at once
-    todo = [(n, v) for n, v in by.items() if n not in POP and (len(v) >= 2 or split)]
+    todo = [(n, v) for n, v in by.items() if n not in POP]
     print(f'  looking up {len(todo)} artists...', flush=True)
     for i, (n, titles) in enumerate(todo):
         POP[n] = J.artist_popularity(n, titles)
@@ -220,53 +212,27 @@ def card(x, y, sc, **extra):
     return {'genre': J.genre_key(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
             'A': A, 'B': B, 'tidA': ta, 'tidB': tb, **extra}
 
-def make_cards(songs, r):
-    floor, max_cards, split = r.get('min_listens', MIN_LISTENS), r.get('max_per_artist', 1), r.get('split_cards')
-    byart = collections.defaultdict(list)
-    for tid, t in songs: byart[J.artist_key(t)].append((tid, t))
-    cards, singles = [], []
-    for a, items in byart.items():
-        seen, uniq = set(), []
-        for x in sorted(items, key=lambda x: (score(*x), not J.BAD.search(x[1]['Name'])), reverse=True):
-            n = J.norm(x[1]['Name'])
-            if n in seen: continue
-            seen.add(n); uniq.append(x)
-        made = 0
-        while made < max_cards and len(uniq) >= 2:
-            (ta, A) = uniq[0]
-            if below(A, EXTRA_MIN if made and floor else floor): break
-            rest = [x for x in uniq[1:] if x[1].get('Album') != A.get('Album')] or uniq[1:]
-            (tb, B) = rest[0]
-            uniq = [x for x in uniq if x[0] not in (ta, tb)]
-            cards.append(card((ta, A), (tb, B), score))
-            made += 1
-        if split and not made and len(uniq) == 1: singles.append(uniq[0])
-    singles.sort(key=lambda x: score(*x), reverse=True)           # two one-song artists share a card: a two-artist split
-    return cards + [card(x, y, score) for x, y in zip(singles[0::2], singles[1::2])]
+def rnd(seed, key):
+    """A fixed pseudo-random number from 0 to 1 for this seed and key: the same seed always gives the same draw."""
+    return int(hashlib.sha1(f'{seed}:{key}'.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
 
-def every_card(songs):
-    """Cards that hold every song in the pool: an artist's songs pair up, whatever the number; the songs left over share a strip
-    with another left-over one. A last single takes the artist's best-known other song as its B-side."""
+def make_cards(songs, sc, split=True):
+    """Cards from songs. An artist's songs pair up, best first; with `split`, the odd ones left over share a strip with another artist's
+    (a split card, marked 'split'). Returns (cards, a song left over or None)."""
     byart = collections.defaultdict(list)
     for tid, t in songs: byart[J.artist_key(t)].append((tid, t))
     pairs, singles = [], []
     for items in byart.values():
         seen, uniq = set(), []
-        for x in sorted(items, key=lambda x: (score(*x), not J.BAD.search(x[1]['Name'])), reverse=True):
-            if J.norm(x[1]['Name']) not in seen: seen.add(J.norm(x[1]['Name'])); uniq.append(x)
+        for x in sorted(items, key=lambda x: (sc(*x), not J.BAD.search(x[1]['Name']), rnd('tie', x[0])), reverse=True):
+            n = J.norm(x[1]['Name'])
+            if n not in seen: seen.add(n); uniq.append(x)
         pairs += zip(uniq[0::2], uniq[1::2])
         if len(uniq) % 2: singles.append(uniq[-1])
-    singles.sort(key=lambda x: score(*x), reverse=True)
-    if len(singles) % 2:           # the odd one out must be an artist who has another song to put beside it
-        for i in range(len(singles) - 1, -1, -1):
-            tid, t = singles[i]
-            others = [(n, x) for n, x in T.items() if n != tid and ok(n, x) and J.artist_key(x) == J.artist_key(t)
-                      and J.norm(x['Name']) != J.norm(t['Name'])]
-            if others:
-                pairs.append((singles.pop(i), max(others, key=lambda x: score(*x))))
-                break
-    pairs += zip(singles[0::2], singles[1::2])
-    return [card(x, y, score) for x, y in pairs]
+    singles.sort(key=lambda x: (sc(*x), rnd('tie', x[0])), reverse=True)
+    mixed = list(zip(singles[0::2], singles[1::2])) if split else []
+    spare = singles[-1] if split and len(singles) % 2 else None
+    return [card(x, y, sc, split=False) for x, y in pairs] + [card(x, y, sc, split=True) for x, y in mixed], spare
 
 _EARLIEST = {}
 
@@ -291,23 +257,33 @@ def earliest_in_library(A):
     return _EARLIEST.get((clean(aname(A)), clean(A['Name'])))
 
 
-def year_of(c):
-    """Earliest believable year: reissues and compilations only ever push a year later, so take the minimum."""
-    if 'year' not in c:
-        A = c['A']
-        seen = earliest_in_library(A)
-        own = A.get('First') or (tagged_year(A) if A.get('Collection') else None)
-        if own:                                              # an original date in the song's tags is the source: nothing to look up
-            c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min(own, seen or own)
-            return c['year']
-        cand = [tagged_year(A), seen, J.cache()['years'].get(f"rec|{aname(A)}|{clean(A['Name'])}")] if QUICK or PREVIEW else [J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid')), J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or ''), A.get('Year'), seen]      # a quick look trusts the tag year
-        c['year'] = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))) or min((y for y in cand if y and 1900 <= y <= 2026), default=None)
-    return c['year']
+def settled_year(A):
+    """The year when the song's own tags give an original date that can be trusted, else None."""
+    return A.get('First') or (tagged_year(A) if A.get('Collection') else None)
 
-def known_year(A):
-    """The year from what is already at hand (tags, the library, past lookups): no asking anyone. For sifting many songs."""
-    found = (A.get('First') or tagged_year(A), earliest_in_library(A), J.cache()['years'].get(f"rec|{aname(A)}|{clean(A['Name'])}"))
-    return min((y for y in found if y and 1900 <= y <= 2026), default=None)
+def year_keys(A):
+    """Where the saved answers about this song are kept: its recording's first release, and its album's."""
+    return f"rec|{aname(A)}|{clean(A['Name'])}", f"rg|{clean(A.get('Album Artist') or A['Artist'])}|{A.get('Album') or ''}"
+
+def song_year(A):
+    """Earliest believable year from what is at hand (tags, the library, past lookups): reissues and compilations only ever push a year
+    later, so take the minimum. Nothing is asked here: years.py looks years up in the background and corrects the decks."""
+    fixed, seen, own = YEAR_FIX.get((clean(A['Artist']), clean(A['Name']))), earliest_in_library(A), settled_year(A)
+    if fixed or own: return fixed or min(own, seen or own)
+    saved = J.cache()['years']
+    return min((y for y in (tagged_year(A), seen, *(saved.get(k) for k in year_keys(A))) if y and 1900 <= y <= 2026), default=None)
+
+def year_unsettled(A):
+    """Is this song's year worth looking up: no trusted date in its tags, and not asked about before?"""
+    return not settled_year(A) and year_keys(A)[0] not in J.cache()['years']
+
+def look_up_year(A):
+    J.recording_year(aname(A), clean(A['Name']), A.get('ArtistMbid'))
+    J.first_year(clean(A.get('Album Artist') or A['Artist']), A.get('Album') or '')
+
+def year_of(c):
+    if 'year' not in c: c['year'] = song_year(c['A'])
+    return c['year']
 
 def similar_scores(seed_songs, path=None):
     """{artist: how much the listeners of these songs' artists also play them}, for artists in the library. Empty until looked up."""
@@ -323,57 +299,12 @@ def similar_scores(seed_songs, path=None):
 def similar_cards(songs, near, floor, years=None):
     """One card for each similar artist among these songs, the closest match first. A deck of one period takes only songs of it."""
     mine = [x for x in songs if J.artist_key(x[1]) in near]
-    if years: mine = [x for x in mine if years[0] <= (known_year(x[1]) or 0) <= years[1]]
-    cards = make_cards(mine, {'min_listens': floor, 'max_per_artist': 1})
+    if years: mine = [x for x in mine if years[0] <= (song_year(x[1]) or 0) <= years[1]]
+    cards, seen = [], set()
+    for c in sorted(make_cards(mine, score, split=False)[0], key=lambda c: -c['score']):      # an artist's best card
+        if not c['artists'] & seen and not below(c['A'], floor): cards.append(c); seen |= c['artists']
     closeness = lambda c: max(near.get(a, 0) for a in c['artists'])
     return sorted(cards, key=lambda c: (-closeness(c), -c['score']))
-
-def hash_order(key):
-    """A fixed, even-handed shuffle for ties, so a tie never means 'first in the alphabet'."""
-    return hashlib.sha1(str(key).encode()).hexdigest()
-
-def pick_top(cards, need, r):
-    yrs = r.get('years')
-    out = []
-    for c in sorted(cards, key=lambda c: c['score'], reverse=True):
-        if len(out) >= need: break
-        if yrs and not (year_of(c) and yrs[0] <= year_of(c) <= yrs[1]): continue
-        out.append(c)
-    J.save_cache()
-    return out
-
-def pick_by_genre(cards, total):
-    """Each of the library's genres gets its share of the cards, best first, no decade dominating a genre; then top up."""
-    quota = J.genre_quotas(J.genre_mix(T, ok), total)
-    by, picked = collections.defaultdict(list), []
-    for c in sorted(cards, key=lambda c: c['score'], reverse=True): by[c['genre']].append(c)
-    for genre, lst in by.items():
-        chosen, dec = [], collections.Counter()
-        for c in lst:
-            d = (c['A'].get('Year') or 0) // 10
-            if dec[d] >= max(2, math.ceil(quota.get(genre, 1) / 2)): continue
-            chosen.append(c); dec[d] += 1
-            if len(chosen) == quota.get(genre, 1): break
-        picked += chosen
-    have, n = {id(c) for c in picked}, collections.Counter(c['genre'] for c in picked)
-    for cap in (2, 99):                                            # top up: first at most 2 past a quota, then anything
-        for c in sorted(cards, key=lambda c: c['score'], reverse=True):
-            if len(picked) >= total: break
-            if id(c) not in have and n[c['genre']] < quota.get(c['genre'], 1) + cap:
-                picked.append(c); have.add(id(c)); n[c['genre']] += 1
-    return picked[:total]
-
-def pick_decades(cards, total, share):
-    """Best first, with no decade given more than `share` of the deck; topped up if that leaves it short."""
-    cap, picked, n = round(total * share), [], collections.Counter()
-    for c in sorted(cards, key=lambda c: c['score'], reverse=True):
-        if len(picked) >= total: break
-        d = (year_of(c) or 0) // 10
-        if n[d] < cap: picked.append(c); n[d] += 1
-    have = {id(c) for c in picked}
-    picked += [c for c in sorted(cards, key=lambda c: c['score'], reverse=True) if id(c) not in have][:total - len(picked)]
-    J.save_cache()
-    return picked
 
 def arrange(cards, key):
     """Spread the deck: neighbouring cards differ in genre (or main/filler), and an artist is never within GAP cards of themself."""
@@ -393,85 +324,37 @@ def arrange(cards, key):
     return out
 
 # ---------- one recipe -> one deck ----------
-def build(r):
-    global BANNED
-    BANNED = banned_for(r['id'])
-    EXTRA.clear()
-    print(f"\n== {r['name']}", flush=True)
-    if r.get('schema') == 2: return build_sources(r)                 # a version 2 recipe: every source, ranking and short-source choice is honoured
-    TOTAL = r['cards']                                                  # version 1 recipes: 240
-    # look up first, among songs with or without listens: the pool itself only holds songs whose artist has been looked up
-    if LOOKUP and not QUICK: lookup_missing(pool({**r, 'min_listens': 0}), r.get('split_cards'))
-    why = collections.Counter()
-    songs = pool(r, why=why)
-    cards = every_card(songs) if r.get('include_all') else make_cards(songs, r)
-    main = cards[:TOTAL] if r.get('include_all') else pick_decades(cards, TOTAL, r['decade_cap']) if r.get('decade_cap') else pick_by_genre(cards, TOTAL) if r.get('quotas') == 'families' else pick_top(cards, min(r.get('main_max', TOTAL), TOTAL), r)
-    for c in main: c['kind'] = 'main'
-    need = TOTAL - len(main)
-    if need:
-        f = r.get('filler', {})
-        span = {'years': r['years']} if r.get('years') else {}      # a deck of one period never takes songs from another, filler included
-        fr = {'genre': f.get('genre'), 'min_listens': f.get('min_listens', MIN_LISTENS), **span}
-        used = set().union(*[c['artists'] for c in main]) if main else set()
-        if LOOKUP and not QUICK: lookup_missing(pool({**fr, 'min_listens': 0}, used), False)
-        fsongs = pool(fr, used)
-        choose = (lambda cards, n: pick_top(cards, n, r)) if span else pick_by_genre      # pick_top holds to the recipe's years
-        in_span = lambda c: not span or bool(year_of(c) and span['years'][0] <= year_of(c) <= span['years'][1])
-        also = []
-        if similar.enabled() and main:                    # listeners also play: ahead of the genre and decade fill
-            near = similar_scores([c[s] for c in main for s in 'AB'])
-            also = [c for c in similar_cards(pool({'any_genre': True, **span}, used), near, fr['min_listens'], span.get('years')) if in_span(c)][:need]
-            for c in also: c['also'] = True
-            used |= set().union(*[c['artists'] for c in also]) if also else set()
-            fsongs = pool(fr, used)
-        extra = also + (choose(make_cards(fsongs, fr), need - len(also)) if need > len(also) else [])
-        if len(extra) < need and f.get('genre'):          # the filler genre ran dry: finish with the all-purpose mix
-            used |= set().union(*[c['artists'] for c in extra]) if extra else set()
-            fr2 = {'min_listens': MIN_LISTENS, **span}
-            extra += choose(make_cards(pool(fr2, used), fr2), need - len(extra))
-        if len(extra) < need:        # still short: less-known songs fill the rest, so a small or obscure library still gets a deck
-            before = len(extra)
-            used |= set().union(*[c['artists'] for c in extra]) if extra else set()
-            for per in (1, 3):           # first one card per artist, then up to three
-                fr3 = {'min_listens': 0, 'any_genre': True, 'max_per_artist': per, **span}
-                taken = {x for c in main + extra for x in (c['tidA'], c.get('tidB'))}
-                songs3 = pool(fr3, used if per == 1 else frozenset())
-                size = collections.Counter(J.artist_key(t) for _, t in songs3)      # an artist with many songs here is likely a favorite
-                more = sorted(make_cards(songs3, fr3), key=lambda c: (-c['score'], -size[J.artist_key(c['A'])],
-                                                                      hash_order(J.artist_key(c['A']))))
-                extra += list(itertools.islice((c for c in more if c['tidA'] not in taken and c.get('tidB') not in taken and in_span(c)), need - len(extra)))
-                if len(extra) >= need: break
-            print(f'  short on well-known songs: {len(extra) - before} cards filled with less-known ones')
-        for c in extra: c['kind'] = 'filler'
-        main += extra
-        print(f'  pool gave {len(main) - len(extra)} cards; {len(extra)} filler')
-    write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in main))
-    key = (lambda c: c['kind']) if r.get('filler') else (lambda c: (year_of(c) or 0) // 10) if r.get('any_genre') else (lambda c: c['genre'])
-    deck = arrange(main, key)[:TOTAL]
-    return finish(deck, r)
+def record(c, r):
+    """A card as the deck file holds it. Its songs' files go in the track map."""
+    A, B = c['A'], c['B']
+    a, b = clean(A['Artist']), clean(B['Artist'])
+    return {'titleA': clean(A['Name']), 'titleB': clean(B['Name']), 'artistA': a, 'artistB': None if b.lower() == a.lower() else b,
+            'genre': A.get('Genre') or '', 'year': year_of(c), 'fmtA': fmt(A), 'fmtB': fmt(B), 'hit': False,
+            'xmas': is_xmas(A, r) or is_xmas(B, r), 'label': '', 'placeholder': False}
+
+def track(tid):
+    """What a code plays: the song's id and file in the library, with enough to recognize it by."""
+    t = T[tid]
+    return {'id': tid, 'path': t['Path'], 'duration': t['Duration'], 'title': clean(t['Name']), 'artist': clean(t['Artist']), 'recording': t.get('Recording')}
+
+def codes(letters, index):
+    """The two codes of the card at this place on the deck."""
+    return [f'{letters[index // 5]}{index % 5 * 2 + side}' for side in (1, 2)]
 
 def finish(deck, r):
-    """The finished cards as deck records, with the report of what was picked."""
+    """The finished cards as (deck records, track map), with the report of what was picked."""
     for c in deck: year_of(c)
     J.save_cache()
     cut = sorted(c['score'] for c in deck)[int(len(deck) * 0.8)]
-    recs = [{'titleA': clean(c['A']['Name']), 'titleB': clean(c['B']['Name']), 'artistA': clean(c['A']['Artist']),
-             'artistB': None if clean(c['B']['Artist']).lower() == clean(c['A']['Artist']).lower() else clean(c['B']['Artist']),
-             'genre': c['A'].get('Genre') or '', 'year': c['year'], 'fmtA': fmt(c['A']), 'fmtB': fmt(c['B']),
-             'hit': c['score'] >= cut, 'xmas': is_xmas(c['A'], r) or is_xmas(c['B'], r), 'label': '', 'placeholder': False}
-            | ({'filler': True} if c.get('kind') == 'filler' else {}) | ({'also': True} if c.get('also') else {}) for c in deck]
+    recs = [record(c, r) | {'hit': c['score'] >= cut} | ({'filler': True} if c['kind'] == 'filler' else {}) | ({'also': True} if c.get('also') else {}) for c in deck]
+    tracks = {code: track(tid) for i, c in enumerate(deck) for code, tid in zip(codes(LETTERS, i), (c['tidA'], c['tidB']))}
     print('  genres', dict(collections.Counter(c['genre'] for c in deck)))
     print('  decades', sorted(collections.Counter((x['year'] or 0) // 10 * 10 for x in recs).items()))
     print('  artists with 2+ cards:', {a: n for a, n in collections.Counter(x['artistA'] for x in recs).items() if n > 1})
     for i, (x, c) in enumerate(zip(recs, deck)):
         L, s = LETTERS[i // 5], i % 5
         print(f"  {L}{s*2+1}/{L}{s*2+2} [{c.get('kind','')[:1]}{c['genre'][:5]:5s}] {x['artistA']}: \"{x['titleA']}\" ({listens(c['A']):,}) / \"{x['titleB']}\" {x['year']}{' HIT' if x['hit'] else ''}")
-    return recs
-
-# ---------- version 2 recipes: a source other than the whole library, or a ranking other than popularity ----------
-def rnd(seed, key):
-    """A fixed pseudo-random number from 0 to 1 for this seed and key: the same seed always gives the same draw."""
-    return int(hashlib.sha1(f'{seed}:{key}'.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return recs, tracks
 
 def scorer(mode, seed):
     """Song -> number, for a ranking. The popularity term is small: it only ever settles ties between equal songs."""
@@ -503,92 +386,86 @@ def playlist_ids(names, r):
     if missing: sys.exit(f"{r['name']}: no playlist called {', '.join(repr(m) for m in missing)}. Navidrome has: {', '.join(sorted(lists)) or 'none'}.")
     return set(ids)
 
-def v2_cards(songs, sc, split=True):
-    """Cards from songs. An artist's songs pair up, best first; with `split`, the odd ones left over share a strip with another artist's
-    (a split card, marked 'split'). Returns (cards, a song left over or None)."""
-    byart = collections.defaultdict(list)
-    for tid, t in songs: byart[J.artist_key(t)].append((tid, t))
-    pairs, singles = [], []
-    for items in byart.values():
-        seen, uniq = set(), []
-        for x in sorted(items, key=lambda x: (sc(*x), not J.BAD.search(x[1]['Name']), rnd('tie', x[0])), reverse=True):
-            n = J.norm(x[1]['Name'])
-            if n not in seen: seen.add(n); uniq.append(x)
-        pairs += zip(uniq[0::2], uniq[1::2])
-        if len(uniq) % 2: singles.append(uniq[-1])
-    singles.sort(key=lambda x: (sc(*x), rnd('tie', x[0])), reverse=True)
-    mixed = list(zip(singles[0::2], singles[1::2])) if split else []
-    spare = singles[-1] if split and len(singles) % 2 else None
-    return [card(x, y, sc, split=False) for x, y in pairs] + [card(x, y, sc, split=True) for x, y in mixed], spare
+def in_years(c, r):
+    span = r.get('years')
+    return not span or bool(year_of(c) and span[0] <= year_of(c) <= span[1])
 
-def fill_cards(songs, need, sc, per_artist, avoid):
-    """The best `need` cards from these songs, an artist on at most `per_artist` of them, new artists (not in `avoid`) first."""
-    cards, _ = v2_cards(songs, sc, split=SPLIT_FILL)
-    cards.sort(key=lambda c: -c['score'])
-    out, taken, n = [], set(), collections.Counter()
-    for stay_clear in (True, False):
-        for c in cards:
+def take(cards, need, r, cap=None, avoid=frozenset(), decades=None):
+    """The best `need` of these cards: the recipe's years only, an artist on at most `cap` of them, no decade on more than `decades`. Limits
+    other than the years only matter when there is a choice: if they leave the deck short, the cards they held back come next. Artists in
+    `avoid` come last too."""
+    out, left, n, dec = [], list(cards), collections.Counter(), collections.Counter()
+    def fits(c, strict):
+        if strict and (c['artists'] & avoid or (decades and dec[(year_of(c) or 0) // 10] >= decades)): return False
+        return not cap or all(n[a] < cap for a in c['artists'])
+    for strict in (True, False):
+        held = []
+        for c in left:
             if len(out) >= need: break
-            if id(c) in taken or any(n[a] >= per_artist for a in c['artists']) or (stay_clear and c['artists'] & avoid): continue
-            out.append(c); taken.add(id(c)); n.update(c['artists'])
-    return out
-
-SPLIT_FILL = True                                           # may a fill use two-artist cards? (the recipe's split_cards is not false)
+            if not fits(c, strict): held.append(c)
+            elif in_years(c, r): out.append(c); n.update(c['artists']); dec[(year_of(c) or 0) // 10 if decades else 0] += 1
+        left = held
+    return out, left
 
 class ShortSource(SystemExit):
     """The source gave too few cards and the recipe does not say what to do. The deck-building screen turns this into a question."""
     def __init__(self, have, total, message):
         super().__init__(message); self.have, self.total = have, total
 
-SIMILAR = {1: 'by the same artists', 1.5: 'by artists the listeners also play', 2: 'same genre and decade', 3: 'same decade', 4: 'same genre', 5: 'anything left'}
+FILL = {1: 'by the same artists', 1.5: 'by artists the listeners also play', 2: 'same genre and decade', 3: 'same decade', 4: 'same genre', 5: 'anything left'}
+
+def fill_rules(r):
+    """The filters a fill follows: the recipe's own, or for "filler" the ones it names there (the Holiday deck fills with pop and soul)."""
+    if r['short'] != 'filler': return r
+    return {k: r[k] for k in ('years', 'exclude_artist', 'exclude_genre') if r.get(k)}
 
 def fill_short(r, main, total, seed, sc):
     """The source gave too few cards for the deck: do what the recipe's "short" says. Returns (cards, deck size)."""
     short, have = r['short'], len(main)
     need = total - have
     what = f"{r['name']}: the source gives only {have} cards ({have * 2} songs) for a deck of {total}."
-    if short in ('filler', 'ask'):
+    if short == 'ask':
         raise ShortSource(have, total, f'{what} Say what to do about it: "short" can be "round" (a smaller deck), "random", "similar" or "playlists" (top up from others).')
     if short == 'round':
         size = have // 10 * 10
         if size < 20: sys.exit(f'{what} Rounded down to whole pages that is {size} cards, under the minimum of 20 (one spread, 40 songs): it needs filling, with "random", "similar" or "playlists".')
         print(f'  short source: {have} cards; rounded down to {size} cards ({size // 10} pages), leaving out the {have - size} lowest')
         return main[:size], size
-    used = {x for c in main for x in (c['tidA'], c['tidB'])}
+    key = lambda t: song_key(t['Artist'], t['Name'])                 # another copy of a song on the deck is the same song
+    used = {key(c[k]) for c in main for k in 'AB'}
     arts = set().union(*[c['artists'] for c in main]) if main else set()
-    fr = {**r, 'min_listens': 0, 'any_genre': True}                  # the recipe's own filters still apply to the fill
-    counts = {}
-    if short == 'random':
-        songs = [x for x in pool(fr) if x[0] not in used]
-        extra = fill_cards(songs, need, scorer('random', seed), 1, arts)
-        counts['random'] = len(extra)
-    elif short == 'playlists':
-        ids = playlist_ids(r['short_playlists'], r)
-        songs = [x for x in pool(fr, only=ids) if x[0] not in used]
-        extra = fill_cards(songs, need, sc, 99, set())
-        counts['from ' + ' and '.join(r['short_playlists'])] = len(extra)
-    else:                                                            # similar, nearest first
+    only = playlist_ids(r['short_playlists'], r) if short == 'playlists' else None
+    songs = [x for x in pool(fill_rules(r), only=only) if key(x[1]) not in used]
+    extra, counts = [], {}
+    def add(songs, rank, cap, avoid, label):
+        cards, _ = make_cards(songs, rank, split=r.get('split_cards') is not False)
+        got, _ = take(sorted(cards, key=lambda c: -c['score']), need - len(extra), r, cap, avoid)
+        if got: counts[label] = counts.get(label, 0) + len(got)
+        extra.extend(got)
+        return got
+    if short == 'random': add(songs, scorer('random', seed), 1, arts, 'random')
+    elif short == 'playlists': add(songs, sc, None, set(), 'from ' + ' and '.join(r['short_playlists']))
+    else:                                                            # similar, or the recipe's own filler: nearest first
         src = [c[k] for c in main for k in ('A', 'B')]
         genres = {(t.get('Genre') or '').lower() for t in src} - {''}
         decs = {t['Year'] // 10 for t in src if t.get('Year')}
         near = similar_scores(src) if similar.enabled() else {}
+        wanted = rx(r.get('filler', {}).get('genre'))
         def tier(t):
-            if J.artist_key(t) in near and J.artist_key(t) not in arts: return 1.5
-            g, d = (t.get('Genre') or '').lower(), (t['Year'] // 10 if t.get('Year') else None)
-            gm, dm = g in genres, d in decs
-            return 1 if J.artist_key(t) in arts else 2 if gm and dm else 3 if dm else 4 if gm else 5
+            g, new = (t.get('Genre') or '').lower(), J.artist_key(t) not in arts
+            if short == 'filler' and wanted and not wanted.search(g): return 5
+            if J.artist_key(t) in near and new: return 1.5
+            if short == 'filler': return 4
+            gm, dm = g in genres, bool(t.get('Year')) and t['Year'] // 10 in decs
+            return 1 if not new else 2 if gm and dm else 3 if dm else 4 if gm else 5
         by = collections.defaultdict(list)
-        for x in pool(fr):
-            if x[0] not in used: by[tier(x[1])].append(x)
-        sim = lambda tid, t: score(tid, t) + 0.001 * rnd(seed, tid)
-        extra = []
-        for k in sorted(by):
+        for x in songs: by[tier(x[1])].append(x)
+        # (tier, cards per artist), in order. Named filler gives its artists a second and third card before taking just anything
+        for k, cap in ((1.5, 1), (4, 1), (4, 3), (5, 1)) if short == 'filler' else ((1, 3), (1.5, 1), (2, 1), (3, 1), (4, 1), (5, 1)):
             if len(extra) >= need: break
-            rank = (lambda tid, t: near[J.artist_key(t)] + 0.001 * score(tid, t)) if k == 1.5 else sim
-            got = fill_cards(by[k], need - len(extra), rank, 3 if k == 1 else 1, set() if k == 1 else arts | set().union(*[c['artists'] for c in extra]) if extra else arts)
-            for c in got: c['tier'], c['also'] = SIMILAR[k], k == 1.5
-            if got: counts[SIMILAR[k]] = len(got)
-            extra += got
+            rank = (lambda tid, t: near[J.artist_key(t)] + 0.001 * score(tid, t)) if k == 1.5 else (lambda tid, t: score(tid, t) + 0.001 * rnd(seed, tid))
+            on = {key(c[k]) for c in extra for k in 'AB'}
+            for c in add([x for x in by[k] if key(x[1]) not in on], rank, cap, set() if k == 1 else arts.union(*[c['artists'] for c in extra]), FILL[k]): c['also'] = k == 1.5
     if len(extra) < need:
         sys.exit(f'{what} Filling it with "{short}" found only {len(extra)} of the {need} cards missing.')
     for c in extra: c['kind'] = 'filler'
@@ -603,47 +480,45 @@ def spread(cards):
         out.append(left.pop(next((i for i, c in enumerate(left) if not c['artists'] & near), 0)))
     return out
 
-def build_sources(r):
-    total, src = r['cards'], r['source']
-    seed = r['seed'] if r['seed'] is not None else random.randrange(1, 10 ** 6)
-    EXTRA['seed'] = seed
-    sc = scorer(r['rank'], seed)
-    only = source_ids(r)
-    why = collections.Counter()
-    songs = pool({**r, 'min_listens': 0, 'any_genre': True}, only=only, why=why)
+def limits(r):
+    """How many cards an artist may have. A playlist keeps every song; elsewhere no artist takes over."""
+    return r.get('max_per_artist') or (None if r['source']['type'] == 'playlists' else 3)
+
+def build(r):
+    """(deck records, track map) for one recipe."""
+    global BANNED
+    BANNED = banned_for(r['id'])
+    EXTRA.clear()
+    print(f"\n== {r['name']}", flush=True)
+    total = r['cards']
+    seed = EXTRA['seed'] = r['seed'] if r['seed'] is not None else random.randrange(1, 10 ** 6)
+    sc, only, why = scorer(r['rank'], seed), source_ids(r), collections.Counter()
+    songs = pool(r, only=only, why=why)
     if only is not None:
         gone = len(only) - sum(1 for i in only if i in T)
         if gone: why['song no longer in the library'] += gone
-    mode = r.get('split_cards', 'auto')                              # two-artist (split) cards: auto = only to fill a deck that would otherwise be short
-    global SPLIT_FILL
-    SPLIT_FILL = mode is not False
-    def make(split):
-        cs, sp = v2_cards(songs, sc, split=split)
-        if r.get('years'):
-            lo, hi = r['years']
-            cs = [c for c in cs if year_of(c) and lo <= year_of(c) <= hi]
-        return cs, sp
-    if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs, True)     # popularity ranks the deck: look up the artists the cache does not know
-    cards, spare = make(mode is True)
-    if mode == 'auto' and len(cards) < total:
-        cards, spare = make(True)
-    nsplit = sum(1 for c in cards if c.get('split'))
-    print(f"  source: {len(songs)} songs usable of {len(only) if only is not None else len(T)}; {len(cards)} cards" + (f" ({nsplit} two-artist)" if nsplit else '') + (' (1 song left over)' if spare else ''))
-    cap = r.get('max_per_artist') or (None if src['type'] == 'playlists' else 3)      # a playlist keeps every song; elsewhere no artist takes over
-    ranked = sorted(cards, key=lambda c: (c.get('split', False) and mode == 'auto', -c['score']))      # in auto mode two-artist cards come last: only when needed
-    main, n = [], collections.Counter()
-    for c in ranked:
-        if len(main) >= total: break
-        if cap and any(n[a] >= cap for a in c['artists']): continue
-        main.append(c); n.update(c['artists'])
-    if len(main) < total:                                           # the cap only matters when there is a choice
-        have = {id(c) for c in main}
-        main += [c for c in ranked if id(c) not in have][:total - len(main)]
+    if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs)     # popularity ranks the deck: look up the artists the cache does not know
+    mode, cap = r.get('split_cards', 'auto'), limits(r)              # two-artist (split) cards: auto = only to fill a deck that would otherwise be short
+    def choose(split):
+        cards, spare = make_cards(songs, sc, split)
+        cards.sort(key=lambda c: (c['split'] and mode == 'auto', -c['score']))
+        main, left = take(cards, total, r, cap, decades=r.get('decade_cap') and round(total * r['decade_cap']))
+        if len(main) < total: main += [c for c in left if in_years(c, r)][:total - len(main)]      # the artist limit, too, only matters when there is a choice
+        return main, spare
+    main, spare = choose(mode is True)
+    if mode == 'auto' and len(main) < total: main, spare = choose(True)
+    if spare and len(main) < total:                                  # an odd song out still gets on, beside another song by its artist
+        tid, t = spare
+        others = [x for x in pool({'allow_genre': r.get('allow_genre')}) if J.artist_key(x[1]) == J.artist_key(t) and J.norm(x[1]['Name']) != J.norm(t['Name'])]
+        c = others and card(spare, max(others, key=lambda x: sc(*x)), sc, split=False)
+        if c and in_years(c, r): main.append(c)
     for c in main: c['kind'] = 'main'
+    print(f"  source: {len(songs)} songs usable of {len(T if only is None else only)}; {len(main)} cards ({sum(c['split'] for c in main)} two-artist)")
     if len(main) < total: main, total = fill_short(r, main, total, seed, sc)
-    deck = spread(sorted(main, key=lambda c: rnd(seed, c['tidA']))) if src['type'] == 'playlists' else arrange(main, lambda c: c['kind'])
-    write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in deck[:total]))
-    return finish(deck[:total], r)
+    if r['source']['type'] == 'playlists': deck = spread(sorted(main, key=lambda c: rnd(seed, c['tidA'])))
+    else: deck = arrange(main, (lambda c: (year_of(c) or 0) // 10) if r.get('decade_cap') else (lambda c: c['kind']))
+    write_report(why, len(songs), sum(c['kind'] == 'filler' for c in deck))
+    return finish(deck, r)
 
 def preview(path):
     """Build one recipe file in memory and print the answer as JSON on stdout (the chatter goes to stderr). Nothing is written."""
@@ -653,32 +528,41 @@ def preview(path):
     r, problems, notes = R.load(path)
     if problems: return answer({'ok': False, 'problems': problems})
     try:
-        load(args[0] if args else J.NAVIDROME_DB)
-        recs = build(r)
+        load(J.NAVIDROME_DB)
+        recs, _ = build(r)
     except ShortSource as e: return answer({'ok': False, 'problems': [str(e.code)], 'short': {'have': e.have, 'total': e.total}})
     except SystemExit as e: return answer({'ok': False, 'problems': [str(e.code)]})
     answer({'ok': True, 'id': r['id'], 'name': r['name'], 'about': R.describe(r), 'cards': len(recs), 'letters': LETTERS[:len(recs) // 5],
             'records': recs, 'warnings': notes, **EXTRA})
 
+def list_deck(deck):
+    """Put an installed deck on the list the screens and the service read, in its recipe's order."""
+    path = os.path.join(DATA, 'decks', 'index.json')
+    try:
+        with open(path, encoding='utf-8') as f: index = json.load(f)
+    except FileNotFoundError: index = {'default': deck['id'], 'decks': []}
+    index['decks'] = sorted([d for d in index['decks'] if d['id'] != deck['id']] + [deck], key=lambda d: d['order'])
+    write(path, json.dumps(index, indent=1))
+
 def main():
     if PREVIEW: return preview(PREVIEW)
     global LOOKUP
-    if LOOKUP and not J.token():
-        print('note: no ListenBrainz token, so no new popularity lookups; songs rank by popularity already looked up, then by your own plays, ratings and what you own.')
-        LOOKUP = False
-    load(args[0] if args else J.NAVIDROME_DB)
-    if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
-    path = J.config.recipes().get(ONLY)
-    if not path: sys.exit(f'no recipe: {ONLY}')
+    path = J.config.recipes().get(args[0] if args else '')
+    if not path: sys.exit(f'No such recipe: {" ".join(args)}')
     r, problems, notes = R.load(path)
     for n in notes: print('note:', n)
     if problems: sys.exit('This recipe cannot be built:\n  ' + '\n  '.join(problems))
-    recs = build(r)
-    if len(recs) != r['cards'] and not (r['short'] == 'round' and len(recs) % 10 == 0 and len(recs) >= 20):
-        sys.exit(f"{r['id']}: only {len(recs)} cards of the {r['cards']} a deck needs. The library is too small or too thin for it: "
-                 "the Library tab of the deck builder shows what is missing.")
-    put_json(os.path.join(OUT_DIR, r['id'] + '.json'),
-             {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, ensure_ascii=False, indent=1)
+    if not J.sources.available(J.NAVIDROME_DB): sys.exit(f'No library: no Navidrome database at {J.NAVIDROME_DB}, and no music server set up.')
+    if LOOKUP and not J.token():
+        print('note: no ListenBrainz token, so no new popularity lookups; songs rank by popularity already looked up, then by your own plays, ratings and what you own.')
+        LOOKUP = False
+    load(J.NAVIDROME_DB)
+    if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
+    recs, tracks = build(r)
+    about = {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', '')}
+    put_deck(DATA, about | {'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, tracks)
+    list_deck(about | {'order': r.get('order', 99)})
+    print('done. The deck is ready; the volume is evened out in the background.')
 
 
 if __name__ == '__main__':

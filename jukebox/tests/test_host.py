@@ -39,7 +39,7 @@ class Login(unittest.TestCase):
 class Recipes(unittest.TestCase):
     def test_a_bad_recipe_is_refused_before_anything_runs(self):
         h = H.Host(lambda: 'x', lambda: None)
-        for bad in (None, [], {'id': 'x', 'name': 'X', 'rank': 'stars'}):
+        for bad in (None, [], {'id': 'x', 'name': 'X', 'rank': 'loudness'}):
             self.assertEqual(h.preview(bad)[0], 400); self.assertEqual(h.build(bad)[0], 400)
     def test_a_built_in_id_cannot_be_overwritten(self):
         h = H.Host(lambda: 'x', lambda: None)
