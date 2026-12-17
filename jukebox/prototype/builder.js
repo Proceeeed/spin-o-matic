@@ -182,7 +182,6 @@ function stepSource() {
 }
 const popText = (p) => !p.mode ? '' :
   p.mode === 'none' ? 'No popularity data yet, so standard decks rank songs by what this library knows: your stars, ratings and plays, how much of each artist you own, and a song\'s place on its album. A free ListenBrainz token, with a rebuild, adds what the world listens to.'
-  : p.mode === 'fixed' ? `Standard decks use fixed popularity floors: ${fmt(p.a_side)} listens for a song to be an A-side, ${fmt(p.second_card)} for a second or third card by one artist (the "popularity_floors" setting). ${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data.`
   : `${fmt(p.with_data)} of ${fmt(p.songs)} songs have popularity data. Standard decks take an A-side from the top 40% of them (${fmt(p.a_side)} listens or more in this library) and a second or third card by one artist from the top 15% (${fmt(p.second_card)}). Songs with no data are ranked by your own plays and ratings and are not turned away.`;
 /* 2. Filters */
 const genreSongs = () => (sources.genres || []).filter((g) => m.genrePick.includes(g.name)).reduce((a, g) => a + g.songs, 0);

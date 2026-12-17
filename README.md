@@ -154,8 +154,6 @@ The Library tab of the builder page (`builder.html`, behind the host PIN) shows 
 Standard decks follow your library's own genres, not a fixed list. Each genre gets a share of the cards by how much of it you have, so a
 small genre still has a place and none takes more than about 15% of a deck. Songs must also be well known enough to be an A-side: in the top
 40% of your library's songs that have popularity data. Without any popularity data, songs rank by your stars, ratings and plays instead.
-Fixed listen counts remain available as the `popularity_floors` setting
-(see `jukebox/tools/config.py`).
 
 ## Settings
 The Settings tab of the builder page (behind the host PIN) holds the ListenBrainz token (add, test or remove it), the music folder and Navidrome

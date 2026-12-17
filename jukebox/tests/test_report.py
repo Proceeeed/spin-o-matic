@@ -37,21 +37,15 @@ class Report(unittest.TestCase):
         self.assertEqual(sum(q.values()), 100); self.assertNotIn('tiny', q); self.assertLessEqual(max(q.values()), 60)
         self.assertGreaterEqual(q['polka'], 1)
         self.assertEqual(sum(J.genre_quotas({f'g{i}': 50 for i in range(300)}, 40).values()), 40)
-    def test_no_popularity_is_split_by_musicbrainz_id(self):
-        why = collections.Counter()
-        B.pool({'any_genre': True}, why=why)                  # the default floor wants a popularity count, and nothing here has one
-        self.assertEqual(why['no popularity found (no MusicBrainz id)'], 2)
-        self.assertEqual(why['no popularity found'], 6)
 
 class Popularity(unittest.TestCase):
     def setUp(self):
-        self.keep = (B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN, J.config.popularity_floors)
+        self.keep = (B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN)
         B.ok = lambda tid, t, allow=None: True
         B.T = {str(i): {'Name': f'S{i}', 'Artist': f'A{i % 7}', 'Album': 'x', 'L': 1000 * i, 'Plays': i % 4, 'Rating': 5 if i == 3 else 0} for i in range(1, 101)}
         B.listens = lambda t: t['L']; B._depth.clear()
-        J.config.popularity_floors = lambda: None
     def tearDown(self):
-        B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN, J.config.popularity_floors = self.keep; B._depth.clear()
+        B.T, B.ok, B.listens, B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN = self.keep; B._depth.clear()
     def test_floors_are_percentiles_of_the_librarys_own_songs(self):
         B.set_floors()
         self.assertEqual(B.POP_MODE, 'percentile')
@@ -64,8 +58,5 @@ class Popularity(unittest.TestCase):
     def test_a_song_without_data_is_not_turned_away_by_a_percentile_floor(self):
         B.set_floors(); B.T['9']['L'] = 0
         self.assertFalse(B.below(B.T['9'], 60000)); self.assertTrue(B.below(B.T['5'], 60000))
-    def test_fixed_floors_come_from_the_setting(self):
-        J.config.popularity_floors = lambda: (25000, 150000); B.set_floors()
-        self.assertEqual((B.POP_MODE, B.MIN_LISTENS, B.EXTRA_MIN), ('fixed', 25000, 150000))
 
 if __name__ == '__main__': unittest.main()

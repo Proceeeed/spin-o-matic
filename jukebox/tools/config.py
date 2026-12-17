@@ -5,7 +5,6 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
   personal/settings.json    {"library_prefix": "Music/"}   only songs under this folder of the library count (default: all)
                             {"navidrome_user": "name"}     whose stars, ratings and play counts to read (default: the only account)
                             {"skip_genres": "christmas|holiday"}  genres kept off decks that do not ask for them; "" keeps none off
-                            {"popularity_floors": [25000, 150000]}  fixed listen counts for an A-side and for a 2nd/3rd card by one artist; default: percentiles of the library's own songs
                             {"not_music_genres": "spoken|sound effect|..."}  genres that are not music, kept off standard decks
                             {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
@@ -56,12 +55,6 @@ def host_pin():
     pin = personal('settings.json', {}).get('host_pin', '')
     return str(pin).strip() if isinstance(pin, (str, int)) and not isinstance(pin, bool) else ''
 
-
-def popularity_floors():
-    """None (the default: the floors are percentiles of the library's own songs) or (a_side, second_card) fixed listen counts."""
-    v = personal('settings.json', {}).get('popularity_floors')
-    if isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in v): return (int(v[0]), int(v[1]))
-    return None
 
 def not_music_genres():
     """A regex for genres that are not music (spoken word, sound effects, ring tones ...): kept off standard decks."""
