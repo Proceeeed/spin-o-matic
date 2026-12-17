@@ -172,8 +172,8 @@ def navidrome_account(db):
         NOTES.append(f'No Navidrome account called "{config.navidrome_user()}" (accounts: {", ".join(u[1] for u in users)}). Stars and ratings are not used.')
     elif len(users) == 1: return users[0][0], users[0][1]
     elif len(users) > 1:
-        NOTES.append(f'Navidrome has {len(users)} accounts ({", ".join(u[1] for u in users)}). Set "navidrome_user" in personal/settings.json to say '
-                     'whose stars, ratings and play counts to use. Until then they are not used.')
+        NOTES.append(f'Navidrome has {len(users)} accounts ({", ".join(u[1] for u in users)}). Choose whose stars, ratings and '
+                     'play counts to use on the Settings tab, under "Stars and plays of". Until then they are not used.')
     return None, ''
 
 def navidrome_playlists(db):

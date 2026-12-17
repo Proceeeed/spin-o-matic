@@ -24,7 +24,8 @@ playing and what is up next, and the logo lights up while music plays. The light
 
 ![Choosing a deck](docs/images/choose-a-deck.jpg)
 
-A deck is a short list of songs picked from your library. The host switches decks from the window behind the `111` code.
+A deck is a short list of songs picked from your library. The host switches decks from the window behind the `111` code, or by holding the logo and
+entering the PIN.
 
 The host builds and manages decks in a separate page, `builder.html`, behind a PIN:
 
@@ -32,8 +33,8 @@ The host builds and manages decks in a separate page, `builder.html`, behind a P
 ![The deck builder: making a new deck, step 1 of 6, where the songs come from](docs/images/builder-new-deck.png)
 ![First-run setup: a plain-words look at your library](docs/images/setup-library.png)
 
-On the first visit, setup walks through a host PIN, your music, a plain-words look at your library (above), a first deck, and starting the
-jukebox. Later, the Library tab shows the same look, plus the genres and the settings for what decks leave out.
+On the first visit, setup walks through a host PIN, your music, a plain-words look at your library (above), a first deck, where the music should
+play, and starting the jukebox. Later, the Library tab shows the same look, plus the genres and the settings for what decks leave out.
 
 ## The design
 <img src="jukebox/prototype/design/showcase/logo.svg" alt="The Spin-O-Matic logo" width="424">
