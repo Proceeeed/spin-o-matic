@@ -1,0 +1,12 @@
+/* The jukebox brings its own fonts, so it looks the same on every screen. Licences: the LICENSE files beside this one.
+   Loaded under names of their own, so a font already installed on a device never takes their place. */
+@font-face { font-family: 'Spin Sans'; font-weight: 100 500; font-display: swap; src: url('texgyreheros-regular.otf') format('opentype'); }
+@font-face { font-family: 'Spin Sans'; font-weight: 600 900; font-display: swap; src: url('texgyreheros-bold.otf') format('opentype'); }
+@font-face { font-family: 'Spin Serif'; font-weight: 100 500; font-display: swap; src: url('texgyretermes-regular.otf') format('opentype'); }
+@font-face { font-family: 'Spin Serif'; font-weight: 600 900; font-display: swap; src: url('texgyretermes-bold.otf') format('opentype'); }
+@font-face { font-family: 'Spin Mono'; font-weight: 100 500; font-display: swap; src: url('texgyrecursor-regular.otf') format('opentype'); }
+@font-face { font-family: 'Spin Mono'; font-weight: 600 900; font-display: swap; src: url('texgyrecursor-bold.otf') format('opentype'); }
+@font-face { font-family: 'Spin UI'; font-weight: 100 500; font-display: swap; src: url('Inter-Regular.otf') format('opentype'); }
+@font-face { font-family: 'Spin UI'; font-weight: 600; font-display: swap; src: url('Inter-SemiBold.otf') format('opentype'); }
+@font-face { font-family: 'Spin UI'; font-weight: 700; font-display: swap; src: url('Inter-Bold.otf') format('opentype'); }
+@font-face { font-family: 'Spin UI'; font-weight: 800 900; font-display: swap; src: url('Inter-ExtraBold.otf') format('opentype'); }

@@ -150,6 +150,8 @@ const STYLE_NAMES = ['arrows', 'bars', 'hex', 'stars'];
 const STYLES = {};
 const LABEL_ON_ACCENT = { arrows: true, bars: true, hex: false, stars: false };   // white label text where the cap is a solid accent bar
 async function loadStyles() {
+  /* Titles are sized by measuring them, so the strip fonts have to be in before the first page. */
+  if (document.fonts) await Promise.all(['Spin Sans', 'Spin Serif', 'Spin Mono'].flatMap((f) => [400, 700].map((w) => document.fonts.load(`${w} 16px "${f}"`).catch(() => null))));
   await Promise.all(STYLE_NAMES.map(async (name) => {
     const svg = new DOMParser().parseFromString(await (await fetch(`design/strip-styles/${name}.svg`)).text(), 'image/svg+xml').documentElement;
     const [, , vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);

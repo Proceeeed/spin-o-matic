@@ -205,5 +205,7 @@ image, and a way to play the music on the screen's own device.
 - **Code:** Copyright (C) 2026 Proceeeed. [GNU GPL version 3](LICENSE) or, at your option, any later version. It comes with no warranty.
 - **Design** (the logo, title strips, icons, colors and layout styling, in `jukebox/prototype/design/`):
   [CC BY-NC-ND 4.0](jukebox/prototype/design/README.md).
+- **Fonts** (in `jukebox/prototype/fonts/`): TeX Gyre Heros, Termes and Cursor, and Inter, each under
+  [its own free licence](jukebox/prototype/fonts/README.md).
 
 Spin-O-Matic is an independent project, not affiliated with or endorsed by Navidrome, MusicBrainz, ListenBrainz or any jukebox maker.

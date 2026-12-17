@@ -1,6 +1,6 @@
 /* Jukebox layout prototype. All art is placeholder CSS; swap fonts and images later. */
 :root {
-  --font-strip: "Helvetica Neue", Arial, sans-serif;
+  --font-strip: 'Spin Sans', Arial, sans-serif;
   --frame-teal: #2c8a96;
   --glass: #0f3b43;
   --ink: #1d1b18;
@@ -110,16 +110,16 @@ body {
   box-shadow: inset 0 0 0 1.5px var(--accent);
   color: #1d1b18;
 }
-.strip.font-serif { font-family: "Times New Roman", Times, serif; }
-.strip.font-sans { font-family: "Helvetica Neue", Arial, sans-serif; }
-.strip.font-mono { font-family: "Courier New", Courier, monospace; }
+.strip.font-serif { font-family: 'Spin Serif', serif; }
+.strip.font-sans { font-family: var(--font-strip); }
+.strip.font-mono { font-family: 'Spin Mono', monospace; }
 /* The Illustrator artwork: aspect 223:73, centred in the strip so the banner sits on the middle line */
 .art { position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 223 / 73; transform: translateY(-50%); pointer-events: none; }
 .art svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .s-acc { stroke: var(--accent); }
 .name { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: calc(var(--sw) * .043); font-weight: 700; }
 .name > span { display: inline-block; white-space: nowrap; }
-.lab { position: absolute; display: grid; place-items: center; font-style: normal; font-family: "Helvetica Neue", Arial, sans-serif; font-weight: 800; font-size: calc(var(--sw) * .032); line-height: 1; letter-spacing: .03em; color: var(--accent); }
+.lab { position: absolute; display: grid; place-items: center; font-style: normal; font-family: var(--font-strip); font-weight: 800; font-size: calc(var(--sw) * .032); line-height: 1; letter-spacing: .03em; color: var(--accent); }
 .strip:not(.lab-on-accent) .lab:not(:empty) { background: var(--paper); }   /* hides decor lines/stars behind the label */
 .strip.lab-on-accent .lab { color: #fff; }
 /* Christmas strips: saturated red with little gloss, white titles and labels; the artist banner stays white with black text */
