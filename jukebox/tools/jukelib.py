@@ -15,58 +15,20 @@ SKIPGENRE = re.compile(config.skip_genres() or r'(?!)', re.I)   # genres kept of
 # Collections (and live albums): their release date says nothing about when a song first came out.
 COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective|^remasters?$', re.I)
 
-# genre family -> (regex on genre, number of cards wanted, out of 120)
-FAMILIES = [
-    ('indie',      r'indie|alternative|shoegaze|dream pop|lo-?fi|post-?rock|new wave|britpop', 16),
-    ('rock',       r'^rock|classic rock|hard rock|blues rock|southern rock|garage|stoner|grunge|psychedelic|progressive', 15),
-    ('punk',       r'punk|hardcore|emo|ska|gothic|no-?wave|psychobilly', 12),
-    ('metal',      r'metal|industrial|sludge', 9),
-    ('hiphop',     r'hip|rap', 14),
-    ('soul',       r'soul|r&b|funk|motown|disco|gospel', 10),
-    ('electronic', r'electronic|dance|house|techno|ambient|dubstep|trip|idm|synth', 10),
-    ('roots',      r'country|folk|bluegrass|americana|singer|roots|western|cajun|creole|blues', 12),
-    ('jazz',       r'jazz|swing', 7),
-    ('world',      r'reggae|dub|world|latin|afro|salsa|cumbia|rai', 8),
-    ('pop',        r'^pop|pop$|top 40|oldies|easy|rock ?& ?roll|rockabilly', 7),
-]
-
-_own = config.personal('genres.json', {}).get('families', {})       # the owner's own genre names
-FAMILIES = [(name, _own.get(name, pattern), quota) for name, pattern, quota in FAMILIES]
-
-# MusicBrainz genre names that none of the patterns above catches. Exact names, tried only after them.
-MORE = {
-    'rock': 'art rock|krautrock|noise rock|experimental rock|space rock|math rock|glam|glam rock|mod|mod revival|zeuhl|arena rock|'
-            'acid rock|desert rock|anatolian rock|instrumental rock|canterbury scene|heavy psych|neo-psychedelia',
-    'indie': 'slowcore|c86|chillwave',
-    'punk': 'no wave|ethereal wave',
-    'metal': 'grindcore|crossover thrash',
-    'electronic': 'downtempo|electro|psybient|big beat|breakbeat|breaks|drum and bass|trance|berlin school|deconstructed club',
-    'hiphop': 'boom bap|dirty south',
-    'jazz': 'big band|dixieland|hard bop|ragtime',
-    'world': 'bossa nova|flamenco|fado|raï|choro|gamelan|qawwali|indian classical|chanson française',
-    'pop': 'doo-wop',
-}
-MORE = {genre: name for name, genres in MORE.items() for genre in genres.split('|')}
-
-GENRE_MODE = config.genre_mode()
 NOT_MUSIC = re.compile(config.not_music_genres() or r'(?!)', re.I)
 
-def family(genre):
-    """The group a song's genre belongs to. In 'library' mode that is the genre itself (any genre that is music); in 'families' mode, one of the fixed eleven."""
-    if GENRE_MODE == 'library':
-        g = (genre or '').strip()
-        return None if not g or NOT_MUSIC.search(g) else g.lower()
-    for name, rx, _ in FAMILIES:
-        if re.search(rx, genre or '', re.I): return name
-    return MORE.get((genre or '').lower())
+def genre_key(genre):
+    """A song's genre as standard decks group it, or None when there is none or it is not music."""
+    g = (genre or '').strip()
+    return None if not g or NOT_MUSIC.search(g) else g.lower()
 
 def genre_mix(T, ok):
     """{genre: songs} for the library's own genres (each song's first genre): what standard decks are shared out by."""
     n = collections.Counter()
     for tid, t in T.items():
         if ok(tid, t):
-            f = family(t.get('Genre'))
-            if f: n[f] += 1
+            g = genre_key(t.get('Genre'))
+            if g: n[g] += 1
     return n
 
 def genre_quotas(mix, total, share=0.15, floor=5):
@@ -98,10 +60,10 @@ def artist_key(t):
     return re.sub(r'^the ', '', FEATURING.sub('', spelling(t)).strip().lower())      # "X feat. Y" is still X
 
 def artist_names(T, ok):
-    """{artist_key: most common spelling} for every playable track with a genre family, plus its track count."""
+    """{artist_key: most common spelling} for every playable track with a genre, plus its track count."""
     names = collections.defaultdict(collections.Counter)
     for tid, t in T.items():
-        if ok(tid, t) and family(t.get('Genre')):
+        if ok(tid, t) and genre_key(t.get('Genre')):
             names[artist_key(t)][spelling(t)] += 1
     return {k: (c.most_common(1)[0][0], sum(c.values())) for k, c in names.items()}
 

@@ -78,11 +78,11 @@ def same_artist(d, record, side, on_deck):
 
 
 def new_strip(d, record, artists_on_deck, on_deck):
-    """A card by an artist who is not on the deck, in the removed card's genre family if one is available."""
-    family = J.family(record.get('genre'))
+    """A card by an artist who is not on the deck, in the removed card's genre if one is available."""
+    genre = J.genre_key(record.get('genre'))
     for r in rules(d.recipe):
         cards = B.make_cards(B.pool(r, artists_on_deck), r)
-        cards.sort(key=lambda c: (c['fam'] == family, c['score']), reverse=True)
+        cards.sort(key=lambda c: (c['genre'] == genre, c['score']), reverse=True)
         for card in cards:
             if any(B.song_key(card[s]['Artist'], card[s]['Name']) in on_deck for s in 'AB'):
                 continue

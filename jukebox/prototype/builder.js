@@ -413,10 +413,8 @@ function healthHtml(d, choose) {                    // choose: setup offers the 
       ${gapRow('No MusicBrainz id', d.no_id, d.usable, 'Popularity is looked up by artist and title instead: slower, and it can miss songs. Tagging with MusicBrainz Picard or beets fixes it.')}
     </table></div>
     <h3>Popularity</h3><p>${popText(d.popularity || {})}</p>
-    <h3>Genres</h3><p>${d.genre_mode === 'library'
-      ? `Standard decks follow your library's own genres: ${fmt(d.genres_used || 0)} of them, shared out by size so a small genre still gets a place and none takes more than about 15% of a deck. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.`
-      : 'This install uses the older fixed list of eleven genre families (the "genre_mode" setting). Songs whose genre fits none of them are left out of standard decks.'}
-      ${Object.keys(d.genres_not_music || {}).length ? `<br><small style="color:var(--dim)">${d.genre_mode === 'library' ? 'Kept off as not music' : 'Left out because they fit no family'}: ${Object.entries(d.genres_not_music).map(([g, n]) => `${esc(g)} (${fmt(n)})`).join(', ')}.</small>` : ''}</p>
+    <h3>Genres</h3><p>Standard decks follow your library's own genres: ${fmt(d.genres_used || 0)} of them, shared out by size so a small genre still gets a place and none takes more than about 15% of a deck. The biggest, ${esc(d.genre_top || '')}, is ${d.genre_top_share || 0}% of your songs.
+      ${Object.keys(d.genres_not_music || {}).length ? `<br><small style="color:var(--dim)">Kept off as not music: ${Object.entries(d.genres_not_music).map(([g, n]) => `${esc(g)} (${fmt(n)})`).join(', ')}.</small>` : ''}</p>
     <h3>Left out on purpose</h3>${choose ? `<p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
       <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
       : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab.</p>`}

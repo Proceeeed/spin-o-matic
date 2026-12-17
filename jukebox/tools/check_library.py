@@ -33,7 +33,7 @@ def main():
     xmas = sum(1 for t in T.values() if t.get('Holiday'))
     import collections
     mix = J.genre_mix(usable, lambda i, t: True)                                         # the library's own genres, as standard decks share the cards out
-    off = collections.Counter((t.get('Genre') or '').strip() for t in usable.values() if (t.get('Genre') or '').strip() and not J.family(t.get('Genre')))
+    off = collections.Counter((t.get('Genre') or '').strip() for t in usable.values() if (t.get('Genre') or '').strip() and not J.genre_key(t.get('Genre')))
     top_share = round(100 * max(mix.values()) / max(1, sum(mix.values()))) if mix else 0
     print(f'Songs Navidrome knows:            {len(T):,}')
     print(f'Songs a deck can use:             {len(usable):,}  (genres in the "skip_genres" setting, Christmas by default, are kept off regular decks)')
@@ -59,7 +59,7 @@ def main():
     verdict = 'plenty' if cards1 >= 2 * B.TOTAL else 'enough' if cards1 >= B.TOTAL else 'tight' if cards3 >= B.TOTAL else 'small'
     if as_json:
         real.write(json.dumps({'ok': True, 'songs': len(T), 'usable': len(usable), 'artists': len(artists), 'artists_two': two, 'no_genre': no_genre,
-            'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genre_mode': J.GENRE_MODE, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
+            'no_year': len(usable) - years, 'popularity': B.POP_INFO, 'genres_used': len(mix), 'genre_top': (max(mix, key=mix.get) if mix else ''), 'genre_top_share': top_share, 'genres_not_music': dict(off.most_common(12)), 'christmas': xmas, 'skip_genres': J.config.skip_genres(), 'no_id': len(usable) - ids, 'cards_one': cards1, 'cards_three': cards3, 'need': B.TOTAL, 'verdict': verdict,
             'account': uname, 'accounts': [u[1] for u in J.navidrome_users(db)], 'starred': starred, 'rated': rated, 'played': played,
             'playlists': {n: len(v['songs']) for n, v in pls.items()}, 'notes': list(dict.fromkeys(J.NOTES)), 'genre_hints': hints}))
         return

@@ -9,7 +9,7 @@ Each `*.json` file here is one deck the 111 window can load. `tools/build_decks.
 | Field | Meaning |
 |---|---|
 | `id`, `name`, `blurb`, `order` | File name, the title and one-liner shown in the window, and its position in the list |
-| `quotas: "families"` | Fill by genre quota (indie, rock, hip hop ...) instead of best score |
+| `quotas: "families"` | Share the cards among your library's genres instead of taking the best scores |
 | `any_genre` | Draw from every song, with or without a genre |
 | `decade_cap` | No decade may take more than this share of the deck (e.g. `0.2`) |
 | `include_all` | Put every song in the pool on the deck, ignoring the per-artist limit (the holiday deck) |

@@ -7,7 +7,7 @@ looked up on MusicBrainz (cached).
 
 A recipe is a small JSON file (see recipes/README.md):
   name, blurb, order            what the 111 window shows
-  quotas: "families"            pick by genre-family quota (jukelib.FAMILIES) instead of by best score
+  quotas: "families"            share the cards among the library's genres instead of taking the best scores
   genre, text                   a card pool: genre regex (the song's first genre), and/or a title/album regex
   years: [from, to]             first-release year range
   max_per_artist                repeat artists allowed (extra cards must be well known); they are spread >= 8 cards apart
@@ -57,9 +57,6 @@ NEVER, BLOCKED_SONGS = set(), set()                          # artist keys and s
 BLOCK_FILE = sidedb.PATH
 # (artist, A-side) -> year, where the lookups get it wrong
 YEAR_FIX = {(a, t): y for a, t, y in J.config.personal('year_fixes.json', [])}
-FAM_TOTAL = sum(q for *_, q in J.FAMILIES)                 # the family quotas are written for 120 cards and scaled up
-assert FAM_TOTAL == 120
-
 T, ok, FAM_NAMES, POP = {}, None, {}, {}
 def load(library):
     global T, ok, FAM_NAMES, POP, DB
@@ -180,7 +177,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if gx or tx or gax:
             if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
                 no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
-        elif not (r.get('any_genre') or J.family(g)): no('no genre tag' if not g else 'a genre that is not music (spoken word, sound effects)' if J.GENRE_MODE == 'library' else 'genre in no family'); continue
+        elif not (r.get('any_genre') or J.genre_key(g)): no('no genre tag' if not g else 'a genre that is not music (spoken word, sound effects)'); continue
         if lo and t.get('Year') and t['Year'] < lo: no('before the first year'); continue            # a true year is never later than the tag year, so this is safe
         if r.get('min_listens', MIN_LISTENS) > 0 and POP_MODE == 'fixed' and not listens(t) > 0:
             no('no popularity found (no MusicBrainz id)' if not (t.get('ArtistMbid') or t.get('Recording')) else 'no popularity found'); continue
@@ -225,7 +222,7 @@ def lookup_missing(songs, split):
 def card(x, y, sc, **extra):
     """A card from two (song id, song) pairs: x is the A-side, y the B-side."""
     (ta, A), (tb, B) = x, y
-    return {'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
+    return {'genre': J.genre_key(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
             'A': A, 'B': B, 'tidA': ta, 'tidB': tb, **extra}
 
 def make_cards(songs, r):
@@ -350,30 +347,25 @@ def pick_top(cards, need, r):
     J.save_cache()
     return out
 
-def pick_families(cards, total):
-    """By genre-family quota (scaled to `total`), best first, no decade dominating a family; then top up."""
-    if J.GENRE_MODE == 'library':
-        quota = J.genre_quotas(J.genre_mix(T, ok), total)                # the library's own genres, in proportion
-    else:
-        quota = {n: max(1, round(q * total / FAM_TOTAL)) for n, _, q in J.FAMILIES}
-        while sum(quota.values()) > total: quota[max(quota, key=quota.get)] -= 1
-        while sum(quota.values()) < total: quota[max(quota, key=quota.get)] += 1
-    byfam, picked = collections.defaultdict(list), []
-    for c in sorted(cards, key=lambda c: c['score'], reverse=True): byfam[c['fam']].append(c)
-    for fam, lst in byfam.items():
+def pick_by_genre(cards, total):
+    """Each of the library's genres gets its share of the cards, best first, no decade dominating a genre; then top up."""
+    quota = J.genre_quotas(J.genre_mix(T, ok), total)
+    by, picked = collections.defaultdict(list), []
+    for c in sorted(cards, key=lambda c: c['score'], reverse=True): by[c['genre']].append(c)
+    for genre, lst in by.items():
         chosen, dec = [], collections.Counter()
         for c in lst:
             d = (c['A'].get('Year') or 0) // 10
-            if dec[d] >= max(2, math.ceil(quota.get(fam, 1) / 2)): continue
+            if dec[d] >= max(2, math.ceil(quota.get(genre, 1) / 2)): continue
             chosen.append(c); dec[d] += 1
-            if len(chosen) == quota.get(fam, 1): break
+            if len(chosen) == quota.get(genre, 1): break
         picked += chosen
-    have, n = {id(c) for c in picked}, collections.Counter(c['fam'] for c in picked)
+    have, n = {id(c) for c in picked}, collections.Counter(c['genre'] for c in picked)
     for cap in (2, 99):                                            # top up: first at most 2 past a quota, then anything
         for c in sorted(cards, key=lambda c: c['score'], reverse=True):
             if len(picked) >= total: break
-            if id(c) not in have and n[c['fam']] < quota.get(c['fam'], 1) + cap:
-                picked.append(c); have.add(id(c)); n[c['fam']] += 1
+            if id(c) not in have and n[c['genre']] < quota.get(c['genre'], 1) + cap:
+                picked.append(c); have.add(id(c)); n[c['genre']] += 1
     return picked[:total]
 
 def pick_decades(cards, total, share):
@@ -418,7 +410,7 @@ def build(r):
     why = collections.Counter()
     songs = pool(r, why=why)
     cards = every_card(songs) if r.get('include_all') else make_cards(songs, r)
-    main = cards[:TOTAL] if r.get('include_all') else pick_decades(cards, TOTAL, r['decade_cap']) if r.get('decade_cap') else pick_families(cards, TOTAL) if r.get('quotas') == 'families' else pick_top(cards, min(r.get('main_max', TOTAL), TOTAL), r)
+    main = cards[:TOTAL] if r.get('include_all') else pick_decades(cards, TOTAL, r['decade_cap']) if r.get('decade_cap') else pick_by_genre(cards, TOTAL) if r.get('quotas') == 'families' else pick_top(cards, min(r.get('main_max', TOTAL), TOTAL), r)
     for c in main: c['kind'] = 'main'
     need = TOTAL - len(main)
     if need:
@@ -428,7 +420,7 @@ def build(r):
         used = set().union(*[c['artists'] for c in main]) if main else set()
         if LOOKUP and not QUICK: lookup_missing(pool({**fr, 'min_listens': 0}, used), False)
         fsongs = pool(fr, used)
-        choose = (lambda cards, n: pick_top(cards, n, r)) if span else pick_families      # pick_top holds to the recipe's years
+        choose = (lambda cards, n: pick_top(cards, n, r)) if span else pick_by_genre      # pick_top holds to the recipe's years
         in_span = lambda c: not span or bool(year_of(c) and span['years'][0] <= year_of(c) <= span['years'][1])
         also = []
         if similar.enabled() and main:                    # listeners also play: ahead of the genre and decade fill
@@ -459,7 +451,7 @@ def build(r):
         main += extra
         print(f'  pool gave {len(main) - len(extra)} cards; {len(extra)} filler')
     write_report(r, why, len(songs), sum(c.get('kind') == 'filler' for c in main))
-    key = (lambda c: c['kind']) if r.get('filler') else (lambda c: (year_of(c) or 0) // 10) if r.get('any_genre') else (lambda c: c['fam'])
+    key = (lambda c: c['kind']) if r.get('filler') else (lambda c: (year_of(c) or 0) // 10) if r.get('any_genre') else (lambda c: c['genre'])
     deck = arrange(main, key)[:TOTAL]
     return finish(deck, r)
 
@@ -473,12 +465,12 @@ def finish(deck, r):
              'genre': c['A'].get('Genre') or '', 'year': c['year'], 'fmtA': fmt(c['A']), 'fmtB': fmt(c['B']),
              'hit': c['score'] >= cut, 'xmas': is_xmas(c['A'], r) or is_xmas(c['B'], r), 'label': '', 'placeholder': False}
             | ({'filler': True} if c.get('kind') == 'filler' else {}) | ({'also': True} if c.get('also') else {}) for c in deck]
-    print('  families', dict(collections.Counter(c['fam'] for c in deck)))
+    print('  genres', dict(collections.Counter(c['genre'] for c in deck)))
     print('  decades', sorted(collections.Counter((x['year'] or 0) // 10 * 10 for x in recs).items()))
     print('  artists with 2+ cards:', {a: n for a, n in collections.Counter(x['artistA'] for x in recs).items() if n > 1})
     for i, (x, c) in enumerate(zip(recs, deck)):
         L, s = LETTERS[i // 5], i % 5
-        print(f"  {L}{s*2+1}/{L}{s*2+2} [{c.get('kind','')[:1]}{c['fam'][:5]:5s}] {x['artistA']}: \"{x['titleA']}\" ({listens(c['A']):,}) / \"{x['titleB']}\" {x['year']}{' HIT' if x['hit'] else ''}")
+        print(f"  {L}{s*2+1}/{L}{s*2+2} [{c.get('kind','')[:1]}{c['genre'][:5]:5s}] {x['artistA']}: \"{x['titleA']}\" ({listens(c['A']):,}) / \"{x['titleB']}\" {x['year']}{' HIT' if x['hit'] else ''}")
     return recs
 
 # ---------- version 2 recipes: a source other than the whole library, or a ranking other than popularity ----------

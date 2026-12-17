@@ -25,24 +25,13 @@ class Report(unittest.TestCase):
         why = collections.Counter()
         got = B.pool({'any_genre': True, 'min_listens': 0}, why=why)
         self.assertEqual((len(got), dict(why)), (8, {'no title or artist': 1}))
-    def test_genre_needed_and_missing(self):
-        old, J.GENRE_MODE = J.GENRE_MODE, 'families'
-        try:
-            why = collections.Counter()
-            got = B.pool({'min_listens': 0}, why=why)             # families mode, no any_genre: a song needs a genre in one of the families
-            self.assertEqual(len(got) + sum(why.values()), 9)
-            self.assertEqual(why['no genre tag'], 2); self.assertEqual(why['genre in no family'], 1)
-        finally: J.GENRE_MODE = old
-    def test_library_mode_uses_the_librarys_own_genres(self):
-        old, J.GENRE_MODE = J.GENRE_MODE, 'library'
-        try:
-            B.T['7']['Genre'] = 'Spoken Word'                       # Polka is music in its own right; spoken word is not
-            why = collections.Counter()
-            got = B.pool({'min_listens': 0}, why=why)
-            self.assertEqual(why['no genre tag'], 2)
-            self.assertEqual(why['a genre that is not music (spoken word, sound effects)'], 1)
-            self.assertEqual(J.family('Polka'), 'polka'); self.assertIsNone(J.family('Sound Effects'))
-        finally: J.GENRE_MODE = old
+    def test_genres_are_the_librarys_own(self):
+        B.T['7']['Genre'] = 'Spoken Word'                       # Polka is music in its own right; spoken word is not
+        why = collections.Counter()
+        B.pool({'min_listens': 0}, why=why)
+        self.assertEqual(why['no genre tag'], 2)
+        self.assertEqual(why['a genre that is not music (spoken word, sound effects)'], 1)
+        self.assertEqual(J.genre_key('Polka'), 'polka'); self.assertIsNone(J.genre_key('Sound Effects'))
     def test_genre_quotas_add_up_and_cap_the_big_genre(self):
         q = J.genre_quotas({'indie': 5000, 'jazz': 300, 'polka': 40, 'tiny': 2}, 100)
         self.assertEqual(sum(q.values()), 100); self.assertNotIn('tiny', q); self.assertLessEqual(max(q.values()), 60)
