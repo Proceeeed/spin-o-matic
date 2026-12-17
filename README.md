@@ -17,6 +17,8 @@ it. I made the product decisions, and Claude, an AI model, wrote the code under 
 developer has reviewed the code.
 
 ## What it looks like
+![The jukebox in use: pages of title strips flipping and songs being picked](docs/images/jukebox-demo.gif)
+
 ![The jukebox: two pages of title strips, a keypad, the song that is playing and the lights at the sides](docs/images/jukebox.jpg)
 
 Guests tap a strip, or type its letter and number. Each strip has two songs, an A side and a B side. The ticker along the top shows what is
