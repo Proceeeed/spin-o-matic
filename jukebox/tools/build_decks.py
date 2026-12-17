@@ -8,6 +8,7 @@ or a past lookup gives (years.py asks MusicBrainz in the background). Next to th
 
 The service runs this:
   build_decks.py ID [--lookup | --quick]     build one deck, install it and put it on the deck list
+  build_decks.py ID --lookup --if-installed  the same, in the background after a quick build: only if the deck is still installed
   build_decks.py --preview=FILE              try a recipe file: JSON on stdout, nothing written
 --lookup fetches popularity for pool artists not cached yet (needs the token). --quick looks up only the 300 artists with the
 most songs (minutes, not an hour), for a first deck. Nothing is written until the deck is complete, so a failed build leaves the old deck
@@ -193,16 +194,16 @@ def write_report(why, used, filler):
     print(f"          {used:,} songs could go on this deck" + (f"; {filler} cards were filler" if filler else ''))
     for k, n in why.most_common(): print(f"          left out: {n:,} {k}")
 
-def lookup_missing(songs):
-    """Fetch popularity for the pool's artists that are not cached."""
+def lookup_missing(songs, split):
+    """Fetch popularity for the pool's artists that are not cached. An artist with one song here can rarely fill a strip, so only with `split`."""
     by = collections.defaultdict(list)
     for tid, t in songs:
         if not t.get('ArtistMbid'): by[aname(t)].append(t['Name'])      # the rest are looked up by id, all at once
-    todo = [(n, v) for n, v in by.items() if n not in POP]
+    todo = [(n, v) for n, v in by.items() if n not in POP and (len(v) >= 2 or split)]
     print(f'  looking up {len(todo)} artists...', flush=True)
     for i, (n, titles) in enumerate(todo):
         POP[n] = J.artist_popularity(n, titles)
-        if i % 20 == 0: J.save_cache()
+        if i % 20 == 19: J.save_cache(); print(f'    {i + 1} of {len(todo)} artists', flush=True)
     J.save_cache()
 
 # ---------- cards ----------
@@ -497,7 +498,7 @@ def build(r):
     if only is not None:
         gone = len(only) - sum(1 for i in only if i in T)
         if gone: why['song no longer in the library'] += gone
-    if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs)     # popularity ranks the deck: look up the artists the cache does not know
+    if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs, r.get('split_cards') is True)     # popularity ranks the deck: look up the artists the cache does not know
     mode, cap = r.get('split_cards', 'auto'), limits(r)              # two-artist (split) cards: auto = only to fill a deck that would otherwise be short
     def choose(split):
         cards, spare = make_cards(songs, sc, split)
@@ -559,6 +560,7 @@ def main():
     load(J.NAVIDROME_DB)
     if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
     recs, tracks = build(r)
+    if '--if-installed' in sys.argv and not os.path.exists(os.path.join(DATA, 'decks', r['id'] + '.json')): sys.exit('The deck was deleted meanwhile.')
     about = {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', '')}
     put_deck(DATA, about | {'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, tracks)
     list_deck(about | {'order': r.get('order', 99)})

@@ -64,7 +64,7 @@ async function showDecks() {
   if (status !== 200) { $('decksView').innerHTML = `<p class="note">${esc(data.msg || 'Could not read the decks.')}</p>`; return; }
   decks = data.decks; examples = data.examples || [];
   $('decksView').innerHTML = decks.map((d) => `<div class="deck">
-    <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.built === false ? '<span class="tag">NOT BUILT YET</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
+    <div><span class="nm">${esc(d.name)}</span>${d.loaded ? '<span class="tag on">LOADED</span>' : ''}${d.updating ? '<span class="tag">UPDATING POPULARITY</span>' : ''}${d.built === false ? '<span class="tag">NOT BUILT YET</span>' : ''}${d.own && !d.built_in ? '<span class="tag">YOURS</span>' : ''}${d.built_in ? '<span class="tag">BUILT-IN</span>' : ''}
       <div class="bl">${esc(d.blurb)}${d.cards ? ` · ${d.cards} cards, ${d.cards / 5} letters` : ''}</div></div>
     <div class="acts">
       ${d.loaded || d.built === false ? '' : `<button class="btn small" data-act="load" data-id="${esc(d.id)}">Load now</button>`}
@@ -101,13 +101,13 @@ $('decksView').addEventListener('click', async (e) => {
 
 /* ---------- the new-deck steps ---------- */
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
-let m = null, step = 0, sources = null, preview = null, forceShort = 0;         // forceShort: the cards a preview found, when that was too few
+let m = null, step = 0, sources = null, preview = null, forceShort = false, shortHave = 0;      // a preview found too few cards: how many
 
 const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
-  m = model || freshModel(); step = 0; preview = null; forceShort = 0;
+  m = model || freshModel(); step = 0; preview = null; forceShort = false;
   $('panel').innerHTML = '<p>Reading the library…</p>'; renderSteps();
   if (!sources) {
     const { status, data } = await host('sources');
@@ -225,7 +225,7 @@ function stepSize() {
   const est = estCards(), c = cards(), page = (n) => `${n} page${n > 1 ? 's' : ''}`;
   let short = '';
   if (needsShort()) {
-    const have = forceShort || est, round = Math.floor(have / 10) * 10, others = sources.playlists.filter((p) => !m.playlists.includes(p.name));
+    const have = forceShort ? shortHave : est, round = Math.floor(have / 10) * 10, others = sources.playlists.filter((p) => !m.playlists.includes(p.name));
     short = `<div class="note">${forceShort ? `The preview found ${have} cards, too few` : `This source gives about ${have} cards`} for ${c} cards. What should happen?</div>
       ${opt('short', 'round', m.short === 'round', 'Make the deck smaller', round >= 20 ? `About ${round} cards (${page(round / 10)}).` : 'Not possible: a deck needs at least 20 cards (2 pages, 40 songs).', '', round < 20)}
       ${opt('short', 'playlists', m.short === 'playlists', 'Add songs from other playlists', 'Chosen by the ranking you picked.', m.short === 'playlists' ? others.map((p) => `<label class="pick"><input type="checkbox" data-f="shortList" value="${esc(p.name)}" ${m.shortList.includes(p.name) ? 'checked' : ''}> ${esc(p.name)} <small>(${p.songs} songs)</small></label>`).join('') || '<small>No other playlists.</small>' : '', !others.length)}
@@ -269,7 +269,7 @@ async function runPreview() {
   if (mine !== pvToken || step !== 4) return;
   const st = $('pvStatus'); if (!st) return;
   if (!data.ok) {
-    if (data.short) { forceShort = data.short.have || 1; step = 3; renderStep(); $('stepMsg').textContent = 'The source is smaller than the deck. Choose what to do.'; return; }
+    if (data.short) { forceShort = true; shortHave = data.short.have; step = 3; renderStep(); $('stepMsg').textContent = 'The source is smaller than the deck. Choose what to do.'; return; }
     st.innerHTML = `<span class="note" style="display:block">${esc((data.problems || [data.msg || 'The preview failed.']).join(' '))}</span>`; return;
   }
   preview = data; if (data.seed != null) m.seed = data.seed;                 // the same seed builds the deck you are looking at
@@ -297,8 +297,9 @@ function stepInstall() {
   return `<h2>Name it and install</h2>
     <div class="row"><label>Name</label><input type="text" data-f="name" value="${esc(m.name)}" maxlength="40" placeholder="Friday night" style="flex:1;min-width:260px"></div>
     <div class="row"><label>A line about it</label><input type="text" data-f="blurb" value="${esc(m.blurb)}" maxlength="80" placeholder="shown in the deck list" style="flex:1;min-width:260px"></div>
-    <div class="row"><label></label><label style="min-width:0;color:var(--text)"><input type="checkbox" data-f="lookup" ${m.lookup ? 'checked' : ''}> Look up popularity for artists not seen before</label></div>
-    <small style="color:var(--dim)">Looking up needs a ListenBrainz token in <code>.env</code> and can take up to an hour on a big library. Leave it off unless the preview left out songs for having no popularity.</small>
+    <h3>Popularity</h3>
+    ${opt('lookup', 'no', !m.lookup, 'Build it now', 'From what the jukebox already knows. Ready in about a minute.')}
+    ${opt('lookup', 'yes', m.lookup, 'Build it now, and update it with new popularity', 'Ready in about a minute too. Then the jukebox looks up artists it has not seen before, in the background (up to an hour on a big library, and it needs a ListenBrainz token), and builds the deck again with what it found. Some songs may change.')}
     <h3>About to install</h3><p>${esc((preview && preview.about) || '')}${m.editing ? ' This replaces the deck you are editing.' : ''}</p>
     <p><button class="btn go" data-act="install">Build and install</button></p><p class="msg" id="installMsg" role="status"></p>`;
 }
@@ -315,7 +316,7 @@ function problemHere() {
   if (step === 3 && needsShort()) {
     if (!['round', 'playlists', 'random', 'similar'].includes(m.short)) return 'Choose what to do about the short source.';
     if (m.short === 'playlists' && !m.shortList.length) return 'Tick at least one playlist to add from.';
-    if (m.short === 'round' && (forceShort || estCards()) < 20) return 'Too few songs to round down. Choose another option.';
+    if (m.short === 'round' && (forceShort ? shortHave : estCards()) < 20) return 'Too few songs to round down. Choose another option.';
   }
   return '';
 }
@@ -329,27 +330,28 @@ $('prev').addEventListener('click', () => { step = Math.max(0, step - 1); render
 function field(e) {
   const t = e.target, f = t.dataset.f; if (!f) return;
   const v = t.type === 'checkbox' ? t.checked : t.value;
-  if (f === 'holiday') { m.holiday = v; m.seed = null; forceShort = 0; $('gpCount').textContent = genreCountText(); return; }
+  if (f === 'holiday') { m.holiday = v; m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return; }
   if (f === 'genreAll') { m.genreAll = v; renderStep(); return; }
   if (f === 'genreFind') { const q = v.trim().toLowerCase(); document.querySelectorAll('#gpList .gp').forEach((l) => { l.hidden = !!q && !l.dataset.n.includes(q); }); return; }
   if (f === 'genrePick') {
     const i = m.genrePick.indexOf(t.value);
     if (v && i < 0) m.genrePick.push(t.value); if (!v && i >= 0) m.genrePick.splice(i, 1);
-    m.seed = null; forceShort = 0; $('gpCount').textContent = genreCountText(); return;
+    m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return;
   }
   if (f === 'playlist' || f === 'shortList') {
     const list = f === 'playlist' ? m.playlists : m.shortList, i = list.indexOf(t.value);
     if (v && i < 0) list.push(t.value); if (!v && i >= 0) list.splice(i, 1);
   } else if (f === 'minRating') m.minRating = +v;
   else if (f === 'srcType') { m.srcType = v; if (v === 'starred' || v === 'rating') m.rank = 'stars'; m.seed = null; }
+  else if (f === 'lookup') m.lookup = v === 'yes';
   else m[f] = v;
-  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = 0; m.seed = null; }
-  if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT') && f !== 'lookup') { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
+  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = false; m.seed = null; }
+  if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT')) { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
 }
 $('panel').addEventListener('input', field); $('panel').addEventListener('change', field);
 $('panel').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
-  if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = 0; renderStep(); }
+  if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = false; renderStep(); }
   else if (b.dataset.act === 'reshuffle') { m.seed = null; renderStep(); }
   else if (b.dataset.act === 'install') {
     if (!m.name.trim()) { $('installMsg').textContent = 'Give the deck a name first.'; return; }

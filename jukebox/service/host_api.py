@@ -100,6 +100,7 @@ class Host:
         self.lock = threading.Lock()
         self.tokens, self.fails, self.locked_until, self.rounds = {}, 0, 0.0, 0
         self.job = {'state': 'idle', 'lines': []}
+        self.later = {}                                 # deck id -> the background build that brings in popularity
         self.improve_wake = threading.Event()          # something changed that the similar-artist round should look at
 
     # ---- who may use it -----------------------------------------------------------------------------------------------
@@ -404,7 +405,7 @@ class Host:
         out = []
         for d in index['decks']:
             own = os.path.join(config.personal_dir(), 'recipes', d['id'] + '.json')
-            entry = {'id': d['id'], 'name': d['name'], 'blurb': d.get('blurb', ''), 'loaded': d['id'] == self.current_deck(),
+            entry = {'id': d['id'], 'name': d['name'], 'blurb': d.get('blurb', ''), 'loaded': d['id'] == self.current_deck(), 'updating': d['id'] in self.later,
                      'built_in': os.path.exists(os.path.join(JUKE, 'recipes', d['id'] + '.json')), 'own': os.path.exists(own)}
             try:
                 with open(os.path.join(DECKS, d['id'] + '.json'), encoding='utf-8') as f: deck = json.load(f)
@@ -462,13 +463,32 @@ class Host:
         return 200, {'ok': True, 'job': self.status()[1]}
 
     def _start(self, rid, lookup, recipe_file, quick=False):
-        """Start build_decks.py in the background. The caller holds the lock."""
-        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else [])
+        """Start build_decks.py in the background. The caller holds the lock. With `lookup`, the deck is built at once from what is known,
+        and built again in the background once popularity for its new artists has been looked up (which can take an hour)."""
+        self._stop_later(rid)                                          # a newer build of this deck wins
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), rid] + (['--quick'] if quick else [])
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
-                    'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
-                               else 'Usually under a minute.')}
+                    'expect': 'Usually under a minute.' + (' Then popularity is looked up in the background, and the deck is updated when that is done.' if lookup else '')}
         threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
+
+    def _stop_later(self, rid):
+        p = self.later.pop(rid, None)
+        if p and p.poll() is None: p.terminate()
+
+    def _later(self, rid):
+        """Look up popularity for the deck's new artists, then build it again. Runs beside the jukebox; one per deck."""
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), rid, '--lookup', '--if-installed']
+        if shutil.which('nice'): cmd = ['nice', '-n', '10'] + cmd
+        proc = self.later[rid] = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def wait():
+            if proc.wait() == 0:
+                try: self.reload_index()
+                except Exception: pass
+                start_leveling(); self.improve_wake.set()
+            with self.lock:
+                if self.later.get(rid) is proc: del self.later[rid]
+        threading.Thread(target=wait, daemon=True).start()
 
     def _watch(self, proc):
         for line in proc.stdout:
@@ -485,20 +505,24 @@ class Host:
                 except OSError: pass
         try: self.reload_index()
         except Exception: pass
-        if code == 0: start_leveling(); self.improve_wake.set()
+        if code == 0:
+            start_leveling(); self.improve_wake.set()
+            if self.job['lookup']:
+                with self.lock: self._later(self.job['id'])
 
     def status(self):
         with self.lock:
             j = {k: v for k, v in self.job.items() if k != 'recipe_file'}
             j['lines'] = j['lines'][-30:]
             if 'started' in j: j['seconds'] = int(j.get('ended', time.time()) - j['started'])
-            return 200, {'ok': True, **j, 'leveling': leveling()}
+            return 200, {'ok': True, **j, 'leveling': leveling(), 'updating': sorted(self.later)}
 
     # ---- deleting -----------------------------------------------------------------------------------------------------
     def delete(self, deck_id):
         if not isinstance(deck_id, str) or not ID_OK.fullmatch(deck_id): return 400, {'ok': False, 'msg': 'No such deck.'}
         with self.lock:
             if self.job['state'] == 'running': return 409, {'ok': False, 'msg': 'A build is running. Wait for it to finish.'}
+            self._stop_later(deck_id)
         if deck_id == self.current_deck(): return 409, {'ok': False, 'msg': 'That deck is loaded right now. Switch to another deck first.'}
         index_path = os.path.join(DECKS, 'index.json')
         with open(index_path, encoding='utf-8') as f: index = json.load(f)
