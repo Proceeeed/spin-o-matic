@@ -461,8 +461,8 @@ async function showSettings(note) {
     <p><b>1 1 1</b>: choose a deck, and get to these settings<br><b>9 9 9</b>: skip the song that is playing<br><b>8 6</b>, then tap a title: take that song off the deck</p>
     <p><small style="color:var(--dim)">Forgot them? Press and hold the Spin-O-Matic logo, then enter your host PIN.</small></p>
     <h3>ListenBrainz</h3>
-    <p>A free token adds what the world listens to when songs are ranked. Sign in at listenbrainz.org, open Settings, and copy your user token.
-      ${c.token_set ? '<b>A token is saved.</b> It is never shown again.' : 'No token is saved.'}</p>
+    <p>A free ListenBrainz token adds what the world listens to when songs are ranked.
+      ${c.token_set ? '<b>A token is saved.</b> It is never shown again.' : `No token is saved. ${TOKEN_LINK}`}</p>
     ${fixed('LISTENBRAINZ_TOKEN') ? outside : `${field('stToken', 'User token', 'password', '', `placeholder="${c.token_set ? 'saved: paste here to replace it' : 'paste your token'}"`)}
       <p><button class="btn go" data-st="token">Save</button> <button class="btn" data-st="test">Test</button> ${c.token_set ? '<button class="btn warn" data-st="remove">Remove</button>' : ''}</p>`}
     <p class="msg" id="mToken" role="status"></p>
@@ -602,7 +602,7 @@ async function renderSetup() {
         <div class="row"><label>Password</label><input type="password" id="ssrvp" autocomplete="off" style="flex:1;min-width:300px"></div>
         <small style="color:var(--dim)">Leave the database box empty. The music folder is still needed. In Navidrome, "Report Real Path" must be on for the spin-o-matic player (Settings, Players).</small></details>
       <div class="row"><label>ListenBrainz token</label><input type="password" id="stok" autocomplete="off" placeholder="optional: adds what the world listens to" style="flex:1;min-width:300px"></div>
-      <small style="color:var(--dim)">Both paths are on the computer that runs the jukebox. A free ListenBrainz token is at listenbrainz.org under Settings. It stays on this computer, in <code>.env</code>.</small>
+      <small style="color:var(--dim)">Both paths are on the computer that runs the jukebox. ${i.token_set ? '' : TOKEN_LINK} It stays on this computer, in <code>.env</code>.</small>
       <p><button class="btn go" id="ssave">Check and save</button></p><p class="msg" id="sm" role="status"></p>`);
     $('ssave').addEventListener('click', async () => {
       $('sm').textContent = 'Checking…';
@@ -624,7 +624,7 @@ async function renderSetup() {
     $('scont').onclick = () => { ss = i.decks ? 'sound' : 'deck'; renderSetup(); };
   } else if (ss === 'deck') {
     setupShell(`<h2>Your first deck</h2><p>This builds one deck so there is something to see${i.token_set ? ', ranked by what people listen to' : ''}. You can build more, or your own, afterwards.</p>
-      ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so this deck ranks songs by what the library knows: your stars, ratings and plays, and how much of each artist you own. Add a token later and rebuild to bring in what the world listens to.</div>'}
+      ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so this deck ranks songs by what the library knows: your stars, ratings and plays, and how much of each artist you own. Add a token later, on the Settings tab, and rebuild to bring in what the world listens to. ${TOKEN_LINK}</div>'}
       <p><button class="btn go" id="sbuild">Build it</button></p><p class="msg" id="sm" role="status"></p><div id="sprog"></div>`);
     $('sbuild').onclick = async () => {
       $('sbuild').disabled = true;
@@ -656,6 +656,8 @@ async function renderSetup() {
     };
   }
 }
+const TOKEN_LINK = '<a href="https://listenbrainz.org/settings/" target="_blank" rel="noopener">Get your free token at listenbrainz.org</a> (sign up or sign in, then copy the <b>user token</b>).';
+
 /* Where a tablet or another computer finds the jukebox. The address in the bar will do, unless it means "this computer". */
 function screenAddress(info) {
   const h = location.hostname;

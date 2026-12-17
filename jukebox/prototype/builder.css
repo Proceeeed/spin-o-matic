@@ -41,6 +41,7 @@ input[type=text], input[type=number], input[type=password], input[type=url], sel
 .opt .extra { margin: 10px 0 0 38px; } .pick { display: block; padding: 6px 0; cursor: pointer; } .pick input { width: 18px; height: 18px; vertical-align: -3px; margin-right: 8px; }
 .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; } .row label { min-width: 150px; color: var(--dim); }
 .note { padding: 10px 14px; border-left: 3px solid var(--amber); background: #261c13; margin: 12px 0; color: var(--text); }
+a[target="_blank"] { color: var(--amber); }
 .stepper { display: inline-flex; align-items: center; gap: 12px; } .stepper b { min-width: 60px; text-align: center; font-size: 22px; }
 .pv-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
 .pv { position: relative; width: 100%; aspect-ratio: 1024 / 700; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #000; }
