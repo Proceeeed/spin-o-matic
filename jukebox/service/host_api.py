@@ -184,7 +184,7 @@ class Host:
             if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']})."}
             self._start(rid, False, None, quick=quick, allow_missing=True)      # a first look matters more than a few songs without a file
             self.job['expect'] = ('A few minutes: it looks up the most listened-to artists first. The other decks can be built later.' if quick else
-                                  'A minute or two. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
+                                  'About five minutes on a library of 29,000 songs, less on a smaller one. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
         return 200, {'ok': True, 'job': self.status()[1]}
 
     def finish_setup(self):
@@ -435,7 +435,7 @@ class Host:
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
                     'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup
-                               else 'A minute or two: it builds the deck and finds each song\'s file.')}
+                               else 'A few minutes: it builds the deck and finds each song\'s file.')}
         threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
 
     def _watch(self, proc):
