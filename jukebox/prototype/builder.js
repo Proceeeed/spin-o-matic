@@ -452,9 +452,11 @@ async function showSettings(note) {
   if (status !== 200 || !c.ok) { box.innerHTML = `<p class="note">${esc(c.msg || 'Could not read the settings.')}</p>`; return; }
   const fixed = (k) => c.fixed.includes(k), pathsFixed = fixed('MUSIC_PATH') || fixed('NAVIDROME_DB');
   const outside = '<p class="note">Set outside the jukebox (in Docker, by the compose file). Change it there.</p>';
-  const field = (id, label, type, value, extra) => `<div class="row"><label for="${id}">${label}</label><input type="${type}" id="${id}" value="${esc(value || '')}" autocomplete="off" style="flex:1;min-width:220px" ${extra || ''}></div>`;
+  const field = (id, label, type, value, extra, after) => `<div class="row"><label for="${id}">${label}</label><input type="${type}" id="${id}" value="${esc(value || '')}" autocomplete="off" style="flex:1;min-width:220px" ${extra || ''}>${after || ''}</div>`;
   const serverFixed = c.fixed.some((k) => k.startsWith('SUBSONIC_')), sv = c.server || {};
+  const info = await getSetup();
   box.innerHTML = `<h2>Settings</h2>
+    ${addressNote(info)}
     <h3>ListenBrainz</h3>
     <p>A free token adds what the world listens to when songs are ranked. Sign in at listenbrainz.org, open Settings, and copy your user token.
       ${c.token_set ? '<b>A token is saved.</b> It is never shown again.' : 'No token is saved.'}</p>
@@ -462,8 +464,8 @@ async function showSettings(note) {
       <p><button class="btn go" data-st="token">Save</button> <button class="btn" data-st="test">Test</button> ${c.token_set ? '<button class="btn warn" data-st="remove">Remove</button>' : ''}</p>`}
     <p class="msg" id="mToken" role="status"></p>
     <h3>Your library</h3>
-    ${field('stMusic', 'Music folder', 'text', c.music_path, pathsFixed ? 'disabled' : '')}
-    ${field('stDb', 'Navidrome database', 'text', c.navidrome_db, pathsFixed ? 'disabled' : '')}
+    ${field('stMusic', 'Music folder', 'text', c.music_path, pathsFixed ? 'disabled' : '', pathsFixed ? '' : '<button class="btn" type="button" data-browse="stMusic">Browse</button>')}
+    ${field('stDb', 'Navidrome database', 'text', c.navidrome_db, pathsFixed ? 'disabled' : '', pathsFixed ? '' : '<button class="btn" type="button" data-browse="stDb" data-db="1">Browse</button>')}
     ${pathsFixed ? outside : '<p><button class="btn" data-st="paths">Save and restart</button> <small style="color:var(--dim)">This stops any song that is playing.</small></p>'}
     <p class="msg" id="mPaths" role="status"></p>
     <h3>Music server</h3>
@@ -559,11 +561,11 @@ async function showBlocked(box, got) {
 
 /* ---------- first run: PIN, folders, a look at the library, a first deck ---------- */
 let ss = 'pin', ssHealth = null;
-const SETUP_LABELS = { pin: 'Host PIN', music: 'Your music', check: 'The library', deck: 'First deck', done: 'Start' };
+const SETUP_LABELS = { pin: 'Host PIN', music: 'Your music', check: 'The library', deck: 'First deck', sound: 'Sound', done: 'Start' };
 function showSetup() {
   $('login').hidden = true; $('app').hidden = true; $('setup').hidden = false;
   const i = setupInfo || {};
-  ss = !i.pin_set ? 'pin' : !(i.music_ok && i.db_ok) ? 'music' : !i.decks ? 'check' : 'done';
+  ss = !i.pin_set ? 'pin' : !(i.music_ok && i.db_ok) ? 'music' : !i.decks ? 'check' : 'sound';
   renderSetup();
 }
 function setupShell(body) {
@@ -588,8 +590,9 @@ async function renderSetup() {
       <p>Spin-O-Matic plays your files and reads their details from <b>Navidrome</b>, the free music server, which has to be set up and have scanned your music first.</p>
       ${i.mpv ? '' : '<div class="note">The music player <b>mpv</b> is not installed on this computer. Install it before the last step.</div>'}
       ${i.ffmpeg ? '' : '<div class="note">ffmpeg is not installed, so the loudness of songs cannot be measured. Songs will still play.</div>'}
-      <div class="row"><label>Music folder</label><input type="text" id="smusic" placeholder="/home/you/Music" style="flex:1;min-width:300px"></div>
-      <div class="row"><label>Navidrome database</label><input type="text" id="sdb" placeholder="/path/to/navidrome/data/navidrome.db" style="flex:1;min-width:300px"></div>
+      <div id="sfound" class="note" role="status">Looking for Navidrome on this computer…</div>
+      <div class="row"><label>Music folder</label><input type="text" id="smusic" placeholder="/home/you/Music" style="flex:1;min-width:260px"><button class="btn" type="button" data-browse="smusic">Browse</button></div>
+      <div class="row"><label>Navidrome database</label><input type="text" id="sdb" placeholder="/path/to/navidrome/data/navidrome.db" style="flex:1;min-width:260px"><button class="btn" type="button" data-browse="sdb" data-db="1">Browse</button></div>
       <details><summary>Or sign in to the music server instead of giving the database</summary>
         <div class="row"><label>Server address</label><input type="url" id="ssrv" placeholder="http://localhost:4533" style="flex:1;min-width:300px"></div>
         <div class="row"><label>Account</label><input type="text" id="ssrvu" autocomplete="off" style="flex:1;min-width:300px"></div>
@@ -600,7 +603,7 @@ async function renderSetup() {
       <p><button class="btn go" id="ssave">Check and save</button></p><p class="msg" id="sm" role="status"></p>`);
     $('ssave').addEventListener('click', async () => {
       $('sm').textContent = 'Checking…';
-      if ($('ssrv').value.trim()) {
+      if ($('ssrv').value.trim() && ($('ssrvu').value.trim() || $('ssrvp').value || !$('sdb').value.trim())) {      // an address alone is not a sign-in
         const got = (await host('server', { url: $('ssrv').value, user: $('ssrvu').value, password: $('ssrvp').value, music_path: $('smusic').value })).data;
         if (!got.ok) { $('sm').textContent = got.msg || 'The server did not accept that.'; return; }
       }
@@ -608,13 +611,14 @@ async function renderSetup() {
       if (status !== 200 || !data.ok) { $('sm').textContent = (data.problems || [data.msg || 'That did not work.']).join(' '); return; }
       setupInfo = await getSetup(); ss = 'check'; renderSetup();
     });
+    findLibraries();
   } else if (ss === 'check') {
     setupShell('<h2>A look at your library</h2><p>Reading it… a few seconds.</p>');
     const { status, data } = await host('health');
     if (status !== 200 || !data.ok) { setupShell(`<p class="note">${esc((data.problems || [data.msg || 'Could not read the library.']).join(' '))}</p><p><button class="btn" id="sback">Back</button></p>`); $('sback').onclick = () => { ss = 'music'; renderSetup(); }; return; }
     ssHealth = data; setupShell(`<h2>A look at your library</h2>${healthHtml(data, true)}<p><button class="btn go" id="scont">${i.decks ? 'Continue' : 'Build a first deck'}</button></p>`);
     wireAccount($('setup'));
-    $('scont').onclick = () => { ss = i.decks ? 'done' : 'deck'; renderSetup(); };
+    $('scont').onclick = () => { ss = i.decks ? 'sound' : 'deck'; renderSetup(); };
   } else if (ss === 'deck') {
     setupShell(`<h2>Your first deck</h2><p>This builds one deck so there is something to see${i.token_set ? ', ranked by what people listen to' : ''}. You can build more, or your own, afterwards.</p>
       ${i.token_set ? '' : '<div class="note">There is no ListenBrainz token, so this deck ranks songs by what the library knows: your stars, ratings and plays, and how much of each artist you own. Add a token later and rebuild to bring in what the world listens to.</div>'}
@@ -625,8 +629,21 @@ async function renderSetup() {
       if (status !== 200) { $('sm').textContent = data.msg || 'Could not start the build.'; $('sbuild').disabled = false; return; }
       setupPoll();
     };
+  } else if (ss === 'sound') {
+    const pick = (value, title, text, on, off) => `<div class="opt${on ? ' on' : ''}${off ? ' off' : ''}"><label><input type="radio" name="sout" value="${value}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}><span><b>${title}</b><small>${text}</small></span></label></div>`;
+    setupShell(`<h2>Where should the music play?</h2>
+      ${pick('server', 'The computer running the jukebox', i.mpv ? 'Through its speakers or stereo. Screens only send the picks.' : 'Not possible yet: the music player mpv is not installed on it.', i.mpv, !i.mpv)}
+      ${pick('device', 'This device', 'The tablet or computer used as the jukebox screen plays the sound. It asks for one tap to start.', !i.mpv)}
+      <p><small style="color:var(--dim)">You can change this later: on the jukebox, tap 1 1 1.</small></p>
+      <p><button class="btn go" id="ssound">Continue</button></p><p class="msg" id="sm" role="status"></p>`);
+    $('setup').querySelectorAll('input[name="sout"]').forEach((r) => r.addEventListener('change', () => $('setup').querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', o.querySelector('input').checked))));
+    $('ssound').onclick = async () => {
+      const { status, data } = await host('output', { output: $('setup').querySelector('input[name="sout"]:checked').value });
+      if (status !== 200) { $('sm').textContent = data.msg || 'That did not work.'; return; }
+      ss = 'done'; renderSetup();
+    };
   } else {
-    setupShell(`<h2>All set</h2><p>The jukebox is ready to start. This restarts it with your music and the deck.</p><p><button class="btn go" id="sgo">Start the jukebox</button></p><p class="msg" id="sm" role="status"></p>`);
+    setupShell(`<h2>All set</h2><p>The jukebox is ready to start. This restarts it with your music and the deck.</p>${addressNote(i)}<p><button class="btn go" id="sgo">Start the jukebox</button></p><p class="msg" id="sm" role="status"></p>`);
     $('sgo').onclick = async () => {
       const { status, data } = await host('finish', {});
       if (status !== 200) { $('sm').textContent = data.msg || 'Could not start.'; return; }
@@ -636,13 +653,55 @@ async function renderSetup() {
     };
   }
 }
+/* Where a tablet or another computer finds the jukebox. The address in the bar will do, unless it means "this computer". */
+function screenAddress(info) {
+  const h = location.hostname;
+  if (!(h === 'localhost' || h === '[::1]' || h.startsWith('127.'))) return location.origin;
+  return info && info.address ? `http://${info.address}:${location.port || 80}` : '';
+}
+const addressNote = (info) => { const a = screenAddress(info); return `<div class="note">To use the jukebox on a tablet or web browser on your network, go to <b>${a ? esc(a) : `the address of the computer running it, ending :${esc(location.port || '80')}`}</b></div>`; };
+
+/* Setup looks for Navidrome itself; typing and Browse are there for when it cannot find it. */
+async function findLibraries() {
+  const { data } = await host('find'), box = $('sfound'); if (!box) return;
+  const found = (data && data.found) || [];
+  if (data && data.server && !$('ssrv').value) $('ssrv').value = data.server;
+  if (!found.length) { box.textContent = 'Navidrome was not found automatically. Use Browse, or type where things are on the computer that runs the jukebox.'; return; }
+  const use = (f) => { $('smusic').value = f.music; $('sdb').value = f.db; };
+  const line = (f) => `<b>a Navidrome library with ${fmt(f.songs)} songs.</b><br><small>Database: ${esc(f.db)}<br>Music: ${f.music ? esc(f.music) : 'not found: choose it with Browse'}</small>`;
+  box.innerHTML = found.length === 1 ? `Found ${line(found[0])}<br>It is filled in below.`
+    : 'Found more than one. Choose yours:' + found.map((f, n) => `<p>${line(f).replace('<b>a ', '<b>A ')}<br><button class="btn small" type="button" data-n="${n}">Use this one</button></p>`).join('');
+  if (found.length === 1 && !$('smusic').value && !$('sdb').value) use(found[0]);
+  box.querySelectorAll('button[data-n]').forEach((b) => b.addEventListener('click', () => use(found[+b.dataset.n])));
+}
+/* Browse: walk the folders of the computer that runs the jukebox (not of the device in your hand). */
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-browse]'); if (!b) return;
+  const row = b.closest('.row'), open = row.nextElementSibling;
+  if (open && open.classList.contains('browser')) { open.remove(); return; }
+  const box = document.createElement('div'); box.className = 'browser'; row.after(box);
+  const input = $(b.dataset.browse), wantDb = !!b.dataset.db;
+  const show = async (path) => {
+    const { status, data } = await host('browse?path=' + encodeURIComponent(path));
+    if (status !== 200) { box.textContent = data.msg || 'Could not read the folders.'; return; }
+    box.innerHTML = `<p><small>On the computer that runs the jukebox:</small><br><b>${esc(data.path)}</b></p>
+      ${wantDb ? (data.db ? '<p><button class="btn small go" type="button" data-pick>Use the navidrome.db in this folder</button></p>' : '<p><small>Open folders until you reach the one holding navidrome.db.</small></p>')
+        : '<p><button class="btn small go" type="button" data-pick>Use this folder</button></p>'}
+      <ul>${data.parent ? '<li><button type="button" data-go="..">&#8617; Up one folder</button></li>' : ''}${data.folders.map((f, n) => `<li><button type="button" data-go="${n}">${esc(f)} &rsaquo;</button></li>`).join('')}</ul>`;
+    box.querySelectorAll('button[data-go]').forEach((x) => x.addEventListener('click', () => show(x.dataset.go === '..' ? data.parent : data.path.replace(/\/$/, '') + '/' + data.folders[+x.dataset.go])));
+    const pickBtn = box.querySelector('button[data-pick]');
+    if (pickBtn) pickBtn.addEventListener('click', () => { input.value = wantDb ? data.db : data.path; box.remove(); });
+  };
+  show(input.value);
+});
+
 async function setupPoll() {
   const { status, data } = await host('status'); if (status !== 200) return;
   const running = data.state === 'running';
   $('sprog').innerHTML = `${running ? `<div class="bar"><i></i></div><p>${esc(data.expect || '')}</p>` : ''}<pre class="log">${esc((data.lines || []).join('\n'))}</pre>
     ${data.state === 'failed' ? '<div class="note">That did not work. The lines above say why.</div><p><button class="btn" id="sretry">Try again</button></p>' : ''}`;
   const log = $('sprog').querySelector('pre'); if (log) log.scrollTop = log.scrollHeight;
-  if (data.state === 'done') { setupInfo = await getSetup(); ss = 'done'; return renderSetup(); }
+  if (data.state === 'done') { setupInfo = await getSetup(); ss = 'sound'; return renderSetup(); }
   if (data.state === 'failed') { $('sretry').onclick = () => { ss = 'deck'; renderSetup(); }; return; }
   setTimeout(setupPoll, 2000);
 }

@@ -99,9 +99,12 @@ on a Mac or Windows has not been tried yet.
    loginctl enable-linger $USER
    ```
 2. Open `http://<the computer's address>:8877` in a web browser on any screen that can reach the computer over your home network. With
-   nothing set up yet, the page leads to setup. It walks you through choosing a host PIN, giving the music folder and Navidrome's
-   `navidrome.db`, an optional ListenBrainz token, a plain-words look at your library, building a first deck, and starting the jukebox.
+   nothing set up yet, the page leads to setup. It walks you through choosing a host PIN, your music folder and Navidrome's
+   `navidrome.db` (it looks for them itself, with a Browse button if it cannot find them), an optional ListenBrainz token, a plain-words
+   look at your library, building a first deck, choosing where the music plays, and starting the jukebox.
    It writes the `.env` file for you. **Until the PIN is set, anyone on your network can reach the setup**, so do that first.
+   To use the jukebox on a tablet or another web browser on your network, the last setup screen and the Settings tab give the address.
+   A router can hand the computer a new one after a restart, so reserve its address in the router to keep bookmarks working.
 3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
 **How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token, the full build
@@ -132,6 +135,7 @@ python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
 ## Using it
 - Tap a title to add it to the queue. Or use the keypad: press a letter to turn to that page, then a number to pick the song, such as C then 4
   for C4. Each strip holds two songs, and its letter and numbers are printed on its rail.
+- Forgot the codes? Press and hold the logo for two seconds and enter the host PIN: the `111` window opens.
 - Host codes, typed on the number keys: `111` chooses a deck (and links to the deck builder), `999` skips the song, and `86` followed by a tap on
   a title removes that song from the deck and loads another. The first time a screen uses 86 it asks for the host PIN, and stays signed in
   for up to 8 hours. After an 86 the screen asks whether to keep that song, or all of that artist's

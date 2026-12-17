@@ -17,6 +17,7 @@ open in someone's browser is refused.
   GET  /api/unlocked         -> may this screen use 86? (send the host token as X-Host-Token)
   POST /api/86 {code, deck, title} -> host (token needed): take a song off the deck and load a fresh one (hidden 8-6, then tap a title)
   POST /api/block {kind}     -> host (token needed): keep the song just 86'd, or its artist, off every deck
+  POST /api/tip              -> the one-time "how to get to the settings" note has been read
   POST /api/deck {id}        -> load a deck for everyone (hidden 1-1-1); queue and song playing carry on
 
 The deck builder (host only, see host_api.py): off until personal/settings.json has "host_pin".
@@ -26,6 +27,9 @@ The deck builder (host only, see host_api.py): off until personal/settings.json 
   GET  /api/host/health            -> the library check in plain numbers
   POST /api/host/settings {navidrome_user}  -> whose stars, ratings and plays to read
   POST /api/host/setup {music_path, navidrome_db, listenbrainz_token}  -> check them, keep them in .env
+  GET  /api/host/find              -> Navidrome libraries found on this computer
+  GET  /api/host/browse?path=      -> the folders in a folder, for the Browse button
+  POST /api/host/output {output}   -> first run: the music plays on the "server" or on a "device"
   POST /api/host/first-deck        -> build one quick deck
   POST /api/host/finish            -> start again with the music and decks
   GET  /api/host/config            -> what the Settings page shows (never the token itself)
@@ -242,6 +246,7 @@ class Jukebox:
         self.preload = None                               # the song waiting in mpv behind the current one
         self.eighty = threading.Lock()                    # one 86 at a time
         self.last86 = None                                # the song just 86'd: the only one the block question may be about
+        self.tip_seen = False                             # the note about reaching the settings, shown once
         self.recent, self.last_pick, self.last_end, self.pause_timer = [], 0.0, 0.0, None
         self._saved_output = None
         self._load_deck(self.deck_id)
@@ -267,7 +272,7 @@ class Jukebox:
         try:
             os.makedirs(STATE_DIR, exist_ok=True)
             tmp = STATE_FILE + '.tmp'
-            with open(tmp, 'w', encoding='utf-8') as f: json.dump({'deck': self.deck_id, 'queue': self.queue, 'recent': self.recent, 'output': self.output}, f)
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump({'deck': self.deck_id, 'queue': self.queue, 'recent': self.recent, 'output': self.output, 'tipSeen': self.tip_seen}, f)
             os.replace(tmp, STATE_FILE)
         except OSError as e: log('could not save state:', e)
 
@@ -278,7 +283,7 @@ class Jukebox:
         if any(d['id'] == st.get('deck') for d in self.index['decks']): self._load_deck(st['deck'])
         self.queue = [q for q in st.get('queue', []) if isinstance(q, dict) and q.get('path')][:MAX_WAIT]
         self.recent = [tuple(r) for r in st.get('recent', [])][-RECENT_KEEP:]
-        self._saved_output = st.get('output')
+        self._saved_output, self.tip_seen = st.get('output'), bool(st.get('tipSeen'))
         log('restored: deck', self.deck_id, '| queue', len(self.queue), '| recent', len(self.recent))
 
     def _log(self, event, song):
@@ -669,7 +674,14 @@ class Jukebox:
             return {'deck': self.deck_id, 'stamp': self.stamp[:8], 'deckName': self.deck['name'], 'queue': [pub(q) for q in self.queue],
                     'now': pub(self.now) if self.now else None, 'paused': self.paused, 'party': self.party,
                     'elapsed': round(self.mpv.elapsed, 1), 'duration': round(self.mpv.duration, 1), 'maxWait': MAX_WAIT,
-                    'output': self.output, 'canServer': bool(shutil.which('mpv')), 'leveling': host_api.leveling()} | self._device_state()
+                    'output': self.output, 'canServer': bool(shutil.which('mpv')), 'leveling': host_api.leveling()} | self._device_state() | self._tip()
+
+    def _tip(self):
+        return {} if self.tip_seen else {'tip': {'pin': bool(config.host_pin())}}
+
+    def saw_tip(self):
+        with self.lock: self.tip_seen = True; self._persist()
+        return True, ''
 
     def _device_state(self):
         if self.output != 'device': return {}
@@ -828,6 +840,8 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/blocked': code, obj = HOST.blocked()
             elif p == '/api/host/config': code, obj = HOST.settings_view()
             elif p == '/api/host/swaps': code, obj = HOST.swaps()
+            elif p == '/api/host/find': code, obj = HOST.find()
+            elif p == '/api/host/browse': code, obj = HOST.browse(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('path', [''])[0])
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if self.path.startswith('/api/'): return self.send_error(404)
@@ -860,6 +874,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/paths': code, obj = HOST.set_paths(body.get('music_path', ''), body.get('navidrome_db', ''))
             elif p == '/api/host/pin': code, obj = HOST.set_pin(body.get('current', ''), body.get('new', ''))
             elif p == '/api/host/setup': code, obj = HOST.setup_save(body.get('music_path'), body.get('navidrome_db'), body.get('listenbrainz_token'))
+            elif p == '/api/host/output': code, obj = HOST.set_output(body.get('output'))
             elif p == '/api/host/first-deck': code, obj = HOST.first_deck()
             elif p == '/api/host/finish': code, obj = HOST.finish_setup()
             elif p == '/api/host/preview': code, obj = HOST.preview(body.get('recipe'))
@@ -877,6 +892,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif p == '/api/pause': ok, msg = JB.toggle_pause()
         elif p == '/api/86': ok, msg = JB.eighty_six(str(body.get('code', '')).upper(), str(body.get('deck', '')), str(body.get('title', '')))
         elif p == '/api/block': ok, msg = JB.block(str(body.get('kind', '')))
+        elif p == '/api/tip': ok, msg = JB.saw_tip()
         elif p == '/api/deck': ok, msg = JB.set_deck(str(body.get('id', '')))
         elif p == '/api/output': ok, msg = JB.set_output(str(body.get('mode', '')), str(body.get('pid', '')))
         elif p in ('/api/device/ended', '/api/device/error'):

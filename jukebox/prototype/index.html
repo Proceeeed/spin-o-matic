@@ -55,7 +55,7 @@
         <div class="admin-head"><h2 id="adminTitle">SELECT A DECK</h2><button class="admin-x" id="adminClose" aria-label="Close">&times;</button></div>
         <p class="admin-note" id="levelNote" hidden></p>
         <ul class="admin-list" id="adminList"></ul>
-        <a class="admin-link" href="builder.html">BUILD OR CHANGE DECKS &rsaquo;</a>
+        <a class="admin-link" href="builder.html">DECKS AND SETTINGS &rsaquo;</a>
         <button class="admin-link" id="lampsBtn" type="button"></button>
         <div class="play-on" id="playOn" hidden>
           <span>PLAY ON</span>
@@ -65,6 +65,18 @@
         <div class="admin-confirm" id="adminConfirm" hidden>
           <div><b id="adminAsk"></b><small id="adminNote"></small></div>
           <button class="admin-btn" id="adminNo">CANCEL</button><button class="admin-btn go" id="adminYes">LOAD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="admin" id="tip" hidden>
+    <div class="admin-card" role="dialog" aria-labelledby="tipTitle">
+      <div class="admin-in">
+        <div class="admin-head"><h2 id="tipTitle">SETTINGS, ANY TIME</h2></div>
+        <div class="tip-body">
+          <p>Tap <b>1 1 1</b> on the number keys.</p>
+          <p id="tipPin">Forgot the code? Press and hold the Spin-O-Matic logo, then enter your host PIN.</p>
+          <button class="admin-btn go" id="tipOk" type="button">GOT IT</button>
         </div>
       </div>
     </div>

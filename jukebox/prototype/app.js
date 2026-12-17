@@ -361,6 +361,7 @@ function applyState(st) {
   seenStamp = st.stamp || '';
   handleSound(st);
   showLeveling(st.leveling);
+  showTip(st);
   const sig = JSON.stringify([st.deck, st.stamp, st.queue.map((q) => q.deck + q.code), st.now && st.now.deck + st.now.code, st.paused, st.party]);
   if (sig === lastSig) return;                          // nothing changed: leave the ticker (and its scroll) alone
   lastSig = sig;
@@ -495,11 +496,12 @@ let hostToken = ''; try { hostToken = sessionStorage.getItem('eightyToken') || '
 const asHost = (path, body) => fetch('api/' + path, body === undefined ? { headers: { 'X-Host-Token': hostToken } }
   : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Host-Token': hostToken }, body: JSON.stringify(body) })
   .then((r) => (r.status === 401 ? { ok: false, needPin: true } : r.ok ? r.json() : Promise.reject(new Error(path))));
-function askPin() { $('pinForm').reset(); $('pinMsg').textContent = ''; $('pinAsk').hidden = false; $('pinBox').focus(); }
+let afterPin = null;                                   // what the PIN was asked for
+function askPin(then) { afterPin = then; $('pinForm').reset(); $('pinMsg').textContent = ''; $('pinAsk').hidden = false; $('pinBox').focus(); }
 function closePin() { $('pinAsk').hidden = true; $('pinBox').blur(); }
 function arm86() {
   if (PREVIEW) return;
-  asHost('unlocked').then((r) => (r.ok ? set86(true) : askPin())).catch(() => toast('The jukebox is not answering'));
+  asHost('unlocked').then((r) => (r.ok ? set86(true) : askPin(() => set86(true)))).catch(() => toast('The jukebox is not answering'));
 }
 $('pinForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -507,12 +509,30 @@ $('pinForm').addEventListener('submit', (e) => {
     .then((r) => r.json()).then((r) => {
       if (!r.token) { $('pinMsg').textContent = r.msg || 'That did not work.'; $('pinBox').value = ''; return; }
       hostToken = r.token; try { sessionStorage.setItem('eightyToken', hostToken); } catch (err) { /* asked again next time */ }
-      closePin(); set86(true);
+      closePin(); if (afterPin) afterPin();
     }).catch(() => { $('pinMsg').textContent = 'The jukebox is not answering.'; });
 });
 $('pinClose').addEventListener('click', closePin);
 $('pinAsk').addEventListener('click', (e) => { if (e.target === $('pinAsk')) closePin(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closePin(); });
+/* A host who forgets 111: press and hold the logo for two seconds, then the PIN, and the same window opens. It always asks. */
+let holdTimer;
+const logo = document.querySelector('.ticker .brand');
+logo.addEventListener('pointerdown', () => {
+  if (PREVIEW) return;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => fetch('api/unlocked').then((r) => r.json()).then((r) => (r.ok ? openAdmin() : askPin(openAdmin))).catch(() => toast('The jukebox is not answering')), 2000);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => logo.addEventListener(n, () => clearTimeout(holdTimer)));
+logo.addEventListener('contextmenu', (e) => e.preventDefault());          // a long press must not open the browser's menu
+/* Once, at the first song: how to get to the settings. The jukebox remembers it was read, for every screen. */
+let tipRead = false;
+function showTip(st) {
+  const show = !PREVIEW && !tipRead && !!st.tip && (!!st.now || st.queue.length > 0);
+  if (show) $('tipPin').hidden = !st.tip.pin;
+  $('tip').hidden = !show;
+}
+$('tipOk').addEventListener('click', () => { tipRead = true; $('tip').hidden = true; api('tip', {}).catch(() => {}); });
 function set86(on) {
   eightySix = on; clearTimeout(eightyTimer); setPending(null);
   $('eighty').hidden = !on;
@@ -526,7 +546,7 @@ function remove86(code) {
   if (!song) { toast('No such selection'); return; }
   toast(`86: ${song.title} - finding another...`, 20000);
   asHost('86', { code, deck: deckId, title: song.title }).then((r) => {
-    if (r.needPin) { $('toast').classList.remove('show'); askPin(); return; }                     // the sign-in ran out (a restart): sign in and tap again
+    if (r.needPin) { $('toast').classList.remove('show'); askPin(() => set86(true)); return; }                     // the sign-in ran out (a restart): sign in and tap again
     toast(r.msg, 4000); applyState(r.state); if (r.ok) askBlock(song);
   }).catch(() => toast('The jukebox is not answering'));
 }

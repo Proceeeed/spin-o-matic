@@ -16,7 +16,7 @@ JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 sys.path.insert(0, TOOLS)
 import config
-import measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb
+import finder, measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb
 
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS, LOCK_MOST = 8 * 3600, 5, 60, 3600
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -133,7 +133,8 @@ class Host:
         music = os.path.expanduser(config.env('MUSIC_PATH'))
         out = {'pin_set': bool(config.host_pin()), 'music_ok': bool(music) and os.path.isdir(music), 'db_ok': sources.available(config.navidrome_db()), 'server_set': bool(sources.server_settings()),
                'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'decks': os.path.exists(os.path.join(DECKS, 'index.json')),
-               'mpv': bool(shutil.which('mpv')), 'ffmpeg': bool(shutil.which('ffmpeg'))}
+               'mpv': bool(shutil.which('mpv')), 'ffmpeg': bool(shutil.which('ffmpeg')),
+               'address': finder.lan_address()}
         out['ready'] = out['pin_set'] and out['music_ok'] and out['db_ok'] and out['decks']
         return 200, {'ok': True, **out}
 
@@ -195,9 +196,24 @@ class Host:
     def finish_setup(self):
         """Setup is done: start again, so the playback service comes up with the music and decks."""
         if not os.path.exists(os.path.join(DECKS, 'index.json')): return 409, {'ok': False, 'msg': 'There is no deck yet. Build the first deck first.'}
-        if not shutil.which('mpv'): return 409, {'ok': False, 'msg': 'The music player mpv is not installed on this computer. Install it, then try again.'}
+        if not shutil.which('mpv') and config.env('JUKEBOX_OUTPUT') != 'device':
+            return 409, {'ok': False, 'msg': 'The music player mpv is not installed on this computer. Install it, or choose "This device" for the sound.'}
         self.restart()
         return 200, {'ok': True, 'msg': 'Starting the jukebox.'}
+
+    def find(self):
+        """Look for Navidrome and the music on this computer, so the host need not know where they are."""
+        return 200, {'ok': True, 'found': finder.libraries(), 'server': finder.server()}
+
+    def browse(self, path):
+        return 200, {'ok': True, **finder.browse(path)}
+
+    def set_output(self, output):
+        """First run: where the music plays. Afterwards it is changed in the 111 window."""
+        if output not in ('server', 'device'): return 400, {'ok': False, 'msg': 'No such output.'}
+        if output == 'server' and not shutil.which('mpv'): return 409, {'ok': False, 'msg': 'This computer has no player (mpv) installed.'}
+        write_env({'JUKEBOX_OUTPUT': output})
+        return 200, {'ok': True}
 
     # ---- the library's health and the account ---------------------------------------------------------------------------
     def health(self):
