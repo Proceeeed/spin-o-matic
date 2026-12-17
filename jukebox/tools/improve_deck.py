@@ -68,10 +68,8 @@ def improve(juke, deck_id, db, path=None):
         index = targets[-1 - len(done)]                              # the last filler first: it was the weakest
         record, codes = records[index], codes_of(d.deck, index)
         old, old_tracks = dict(record), [d.map['tracks'].get(c) for c in codes]
-        record.update(titleA=a['title'], titleB=b['title'], artistA=a['artist'],
-                      artistB=None if b['artist'].lower() == a['artist'].lower() else b['artist'],
-                      genre=card['A'].get('Genre') or '', year=year, fmtA=B.fmt(card['A']), fmtB=B.fmt(card['B']), hit=False,
-                      xmas=B.is_xmas(card['A'], d.recipe) or B.is_xmas(card['B'], d.recipe), filler=True, also=True)
+        E.put_card(record, card, a, b, year)
+        record.update(xmas=B.is_xmas(card['A'], d.recipe) or B.is_xmas(card['B'], d.recipe), filler=True, also=True)
         d.map['tracks'][codes[0]], d.map['tracks'][codes[1]] = a, b
         for c in codes: d.map.get('missing', {}).pop(c, None)
         changed += codes; added += [a, b]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """Rebuild decks and make them playable, in one safe step.
 
-  python3 -I tools/refresh_deck.py <deck-id> [<deck-id> ...] | --all   [--library=PATH] [--lookup] [--allow-missing]
+  python3 -I tools/refresh_deck.py <deck-id> [<deck-id> ...] | --all   [--db=PATH] [--lookup] [--allow-missing]
 
 For each deck: build it from its recipe into a staging folder, map every song to a Navidrome file (tools/map_tracks.py),
 check that nothing is unmapped, and only then install the pair (track map first, deck second) with atomic renames. The playback service
@@ -10,7 +10,6 @@ loudness of any song it has not measured yet.
 
 Nothing in the live folders changes until the staged deck and its map are complete, so a failed build leaves the old deck working.
 
-  --library=PATH   where the songs come from (default: Navidrome's database)
   --quick          a first look: look up only the 300 artists with the most songs (minutes, not an hour); see build_decks.py --quick
   --lookup         fetch popularity for artists not cached yet (needs LISTENBRAINZ_TOKEN)
   --allow-missing  install even when some songs cannot be mapped (those codes will say "No such selection")
@@ -28,10 +27,6 @@ opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], True) for a in sys.argv
 JUKE = os.path.abspath(opts.get('target') or os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 DECKS, TRACKS = os.path.join(JUKE, 'data', 'decks'), os.path.join(JUKE, 'data', 'tracks')
-
-
-def library():
-    return opts.get('library') or opts.get('db') or config.navidrome_db()
 
 
 def run(*cmd):
@@ -65,7 +60,7 @@ def list_decks(ids):
 def main():
     ids = sorted(config.recipes(JUKE)) if opts.get('all') else args
     if not ids: sys.exit(__doc__)
-    lib = library()
+    lib = opts.get('db') or config.navidrome_db()
     if not sources.available(lib): sys.exit(f'library not found: {lib}, and no music server set up')
     stage = tempfile.mkdtemp(prefix='stage-', dir=os.path.join(JUKE, 'data') if os.path.isdir(os.path.join(JUKE, 'data')) else None)
     sd, st = os.path.join(stage, 'decks'), os.path.join(stage, 'tracks')

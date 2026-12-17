@@ -65,7 +65,7 @@ def load(library):
     global T, ok, FAM_NAMES, POP, DB
     DB = library
     _best.clear()
-    T, _, _, ok = J.load_library(library)
+    T, ok = J.load_library(library)
     FAM_NAMES = J.artist_names(T, ok)
     POP = J.cache()['artists']
     _depth.clear(); set_floors(); load_blocks()
@@ -78,8 +78,7 @@ def banned_for(deck_id):
     try: return {song_key(a, t) for a, t in json.load(open(BANNED_FILE, encoding='utf-8')).get(deck_id, [])}
     except FileNotFoundError: return set()
 
-def spelling(t): return (t.get('Album Artist') if t.get('Album Artist') and not t.get('Compilation') else t['Artist']).strip()
-def aname(t): return FAM_NAMES.get(J.artist_key(t), (spelling(t),))[0]
+def aname(t): return FAM_NAMES.get(J.artist_key(t), (J.spelling(t),))[0]
 _best = {}
 def listens(t):
     if t.get('ArtistMbid'):                                    # by MusicBrainz id wherever the library has one
@@ -146,7 +145,7 @@ def fmt(t):
 
 def rx(s): return re.compile(s, re.I) if s else None
 
-# A Christmas song: by genre (now or before the tagging). The holiday deck also goes by the title and album words its recipe
+# A Christmas song: by genre. The holiday deck also goes by the title and album words its recipe
 # looks for; elsewhere words alone would catch songs like Three Dog Night's Joy to the World.
 _holiday = J.config.recipes().get('holiday-cheer')
 XMAS = rx(json.load(open(_holiday)).get('text')) if _holiday else None
@@ -169,7 +168,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
     for tid, t in T.items():
         if only is not None and tid not in only: continue                # a source other than the whole library
         if not ok(tid, t, allow):
-            no('a genre the settings keep off (Christmas and holiday by default)' if J.SKIPGENRE.search((t.get('Genre') or '') + ('; holiday' if t.get('Holiday') else '')) else 'not music (podcast, video, no title or artist)'); continue
+            no('a genre the settings keep off (Christmas and holiday by default)' if J.SKIPGENRE.search((t.get('Genre') or '') + ('; holiday' if t.get('Holiday') else '')) else 'no title or artist'); continue
         if J.artist_key(t) in NEVER: no('artist blocked from every deck'); continue
         if BLOCKED_SONGS and song_key(t['Artist'], t['Name']) in BLOCKED_SONGS: no('song blocked from every deck'); continue
         if J.artist_key(t) in exclude_artists: no('artist already on the deck'); continue
@@ -177,7 +176,7 @@ def pool(r, exclude_artists=frozenset(), only=None, why=None):
         if t.get('Holiday') and not J.CHRISTMAS.search(g): g += '; holiday'     # so the holiday deck finds it
         if ex and ex.search(g): no('genre the recipe excludes'); continue
         if BANNED and song_key(t['Artist'], t['Name']) in BANNED: no("taken off with 86"); continue
-        if spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue
+        if J.spelling(t).lower() in bad_artists: no('artist the recipe excludes'); continue
         if gx or tx or gax:
             if not ((gx and gx.search(g)) or (gax and any(gax.search(x) for x in (t.get('Genres') or [g]) + (['holiday'] if t.get('Holiday') else []))) or (tx and tx.search(t['Name'] + ' ' + (t.get('Album') or ''))) or (also and song_key(t['Artist'], t['Name']) in also)):
                 no('no genre tag' if not g and (gx or gax) and not tx else "outside the recipe's genre or words"); continue
@@ -223,6 +222,12 @@ def lookup_missing(songs, split):
     J.save_cache()
 
 # ---------- cards ----------
+def card(x, y, sc, **extra):
+    """A card from two (song id, song) pairs: x is the A-side, y the B-side."""
+    (ta, A), (tb, B) = x, y
+    return {'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
+            'A': A, 'B': B, 'tidA': ta, 'tidB': tb, **extra}
+
 def make_cards(songs, r):
     floor, max_cards, split = r.get('min_listens', MIN_LISTENS), r.get('max_per_artist', 1), r.get('split_cards')
     byart = collections.defaultdict(list)
@@ -241,15 +246,11 @@ def make_cards(songs, r):
             rest = [x for x in uniq[1:] if x[1].get('Album') != A.get('Album')] or uniq[1:]
             (tb, B) = rest[0]
             uniq = [x for x in uniq if x[0] not in (ta, tb)]
-            cards.append({'fam': J.family(A.get('Genre')) or 'other', 'score': score(ta, A) + score(tb, B),
-                          'artists': {a}, 'A': A, 'B': B, 'tidA': ta, 'tidB': tb})
+            cards.append(card((ta, A), (tb, B), score))
             made += 1
         if split and not made and len(uniq) == 1: singles.append(uniq[0])
     singles.sort(key=lambda x: score(*x), reverse=True)           # two one-song artists share a card: a two-artist split
-    for (ta, A), (tb, B) in zip(singles[0::2], singles[1::2]):
-        cards.append({'fam': J.family(A.get('Genre')) or 'other', 'score': score(ta, A) + score(tb, B),
-                      'artists': {J.artist_key(A), J.artist_key(B)}, 'A': A, 'B': B, 'tidA': ta})
-    return cards
+    return cards + [card(x, y, score) for x, y in zip(singles[0::2], singles[1::2])]
 
 def every_card(songs):
     """Cards that hold every song in the pool: an artist's songs pair up, whatever the number; the songs left over share a strip
@@ -273,8 +274,7 @@ def every_card(songs):
                 pairs.append((singles.pop(i), max(others, key=lambda x: score(*x))))
                 break
     pairs += zip(singles[0::2], singles[1::2])
-    return [{'fam': J.family(A.get('Genre')) or 'other', 'score': score(ta, A) + score(tb, B),
-             'artists': {J.artist_key(A), J.artist_key(B)}, 'A': A, 'B': B, 'tidA': ta} for (ta, A), (tb, B) in pairs]
+    return [card(x, y, score) for x, y in pairs]
 
 _EARLIEST = {}
 
@@ -506,7 +506,6 @@ def source_ids(r):
     return ids
 
 def playlist_ids(names, r):
-    if (DB or '').lower().endswith('.xml'): sys.exit(f"{r['name']}: playlists are read from Navidrome, and this library is not a Navidrome database.")
     lists = J.navidrome_playlists(DB)
     folded = {n.casefold(): n for n in lists}
     ids, missing = [], []
@@ -533,9 +532,7 @@ def v2_cards(songs, sc, split=True):
     singles.sort(key=lambda x: (sc(*x), rnd('tie', x[0])), reverse=True)
     mixed = list(zip(singles[0::2], singles[1::2])) if split else []
     spare = singles[-1] if split and len(singles) % 2 else None
-    mk = lambda ps, sp: [{'fam': J.family(A.get('Genre')) or 'other', 'score': sc(ta, A) + sc(tb, B), 'artists': {J.artist_key(A), J.artist_key(B)},
-                          'A': A, 'B': B, 'tidA': ta, 'tidB': tb, 'split': sp} for (ta, A), (tb, B) in ps]
-    return mk(pairs, False) + mk(mixed, True), spare
+    return [card(x, y, sc, split=False) for x, y in pairs] + [card(x, y, sc, split=True) for x, y in mixed], spare
 
 def fill_cards(songs, need, sc, per_artist, avoid):
     """The best `need` cards from these songs, an artist on at most `per_artist` of them, new artists (not in `avoid`) first."""

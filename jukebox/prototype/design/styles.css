@@ -1,4 +1,4 @@
-/* Jukebox layout prototype. All art is placeholder CSS; swap fonts and images later. */
+/* The jukebox screen's styling. */
 :root {
   --font-strip: 'Spin Sans', Arial, sans-serif;
   --frame-teal: #2c8a96;
@@ -206,18 +206,11 @@ body {
 .pp svg { position: relative; width: 18px; height: 18px; fill: currentColor; }
 .pp .ic-pause { display: none; }
 .pp.playing .ic-play { display: none; } .pp.playing .ic-pause { display: block; }
-.pp:active:not([disabled]) { transform: scale(.93); }
 .pp.playing { color: #04380f; box-shadow: 0 2px 4px rgba(0,0,0,.7), 0 0 0 1px #222, 0 0 14px 3px rgba(60,235,95,.75); }
 .pp.playing::before { background: radial-gradient(circle at 34% 28%, #d9ffd2 0%, #52e36a 38%, #159a35 80%, #0a6a22 100%); box-shadow: inset 0 -2px 3px rgba(0,50,10,.45), inset 0 1px 1px rgba(255,255,255,.85); }
-.is-paused .now-label { display: inline; color: #ff8f6b; }
-.is-random .now-label { display: inline; }
+.is-paused .now-label { color: #ff8f6b; }
 
 /* ---------- Ticker ---------- */
-.ticker {
-  display: flex; align-items: center; gap: 14px;
-  padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: linear-gradient(180deg, #1b1b1d, #060607); color: #ffd98a; border-bottom: 3px solid #e4e8eb; box-shadow: 0 1px 0 var(--chrome-edge), 0 4px 8px rgba(0,0,0,.35);
-  font-size: 15px; letter-spacing: .06em;
-}
 .fs-btn { border: 0; border-radius: 6px; padding: 2px 10px; font-size: 20px; line-height: 1.3; color: #ffd98a; background: #2a1d12; box-shadow: inset 0 0 0 1px #8b6a43; }
 .fs-btn[hidden] { display: none; }
 .now { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -249,17 +242,18 @@ body {
 #blockAsk small { display: block; font-size: 12px; opacity: .8; max-width: 38ch; }
 #blockAsk[hidden] { display: none; }
 
-/* ---------- Wide landscape: the now-playing line spans columns 2-5 of six (the middle two-thirds), so NOW PLAYING starts mid-way across the left page's first card and UP NEXT ends mid-way across the right page's last.
+/* ---------- The now-playing line spans columns 2-5 of six (the middle two-thirds), so NOW PLAYING starts mid-way across the left page's first card and UP NEXT ends mid-way across the right page's last.
    Columns 1 and 6 are ribbed chrome, like the rolled edge of a diner table; the black display is set into them with rounded, bevelled ends. ---------- */
-  .ticker {
-    position: relative; min-height: calc(44px + env(safe-area-inset-top));
-    padding-left: calc(16.667% + 20px); padding-right: calc(16.667% + 20px);
-    /* horizontal ribs: bright crest, soft falloff, dark groove, reflected light, bright crest ... */
-    background:
-      linear-gradient(90deg, rgba(0,0,0,.55) 0, rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.55) 100%),
-      repeating-linear-gradient(180deg, #fbfcfd 0 2px, #c9cfd5 2px 4px, #7a828a 4px 5px, #15181c 5px 6px, #5d656d 6px 7px, #d7dce1 7px 9px);
-    border-bottom: 3px solid #e4e8eb; box-shadow: 0 1px 0 var(--chrome-edge), 0 5px 10px rgba(0,0,0,.45);
-  }
+.ticker {
+  position: relative; display: flex; align-items: center; gap: 14px; min-height: calc(44px + env(safe-area-inset-top));
+  padding: calc(8px + env(safe-area-inset-top)) calc(16.667% + 20px) 8px;
+  color: #ffd98a; font-size: 15px; letter-spacing: .06em;
+  /* horizontal ribs: bright crest, soft falloff, dark groove, reflected light, bright crest ... */
+  background:
+    linear-gradient(90deg, rgba(0,0,0,.55) 0, rgba(0,0,0,0) 5%, rgba(0,0,0,0) 95%, rgba(0,0,0,.55) 100%),
+    repeating-linear-gradient(180deg, #fbfcfd 0 2px, #c9cfd5 2px 4px, #7a828a 4px 5px, #15181c 5px 6px, #5d656d 6px 7px, #d7dce1 7px 9px);
+  border-bottom: 3px solid #e4e8eb; box-shadow: 0 1px 0 var(--chrome-edge), 0 5px 10px rgba(0,0,0,.45);
+}
   .ticker::before {                      /* the black display window, columns 2-5 */
     content: ""; position: absolute; z-index: 0;
     left: 16.667%; right: 16.667%; top: calc(env(safe-area-inset-top) + 5px); bottom: 5px;
@@ -293,7 +287,7 @@ body {
     width: max(calc(var(--kn, 24) * var(--kw) + (var(--kn, 24) - 1) * 7px), calc(var(--nn) * var(--kw) + (var(--nn) - 1) * 7px)); }
   .numbers.no-arrows { --nn: 10; } .numbers.no-arrows .nav { display: none; }
   .pp { position: absolute; right: 8.333%; top: calc(50% + env(safe-area-inset-top) / 2); transform: translate(50%, -50%); }            /* centred in column 6, outside the black bar */
-  .pp:active:not([disabled]) { transform: translate(50%, -50%) scale(.93); }
+  .pp:active { transform: translate(50%, -50%) scale(.93); }
 /* ---------- Not a landscape screen: a notice, nothing else. Spin-O-Matic is for landscape screens (a spread of two pages). ---------- */
 #rotate { display: none; position: fixed; inset: 0; z-index: 100; align-items: center; justify-content: center; padding: 24px; text-align: center; background: #0b0b0c; color: #ffd98a; font: 17px/1.5 var(--font-strip); }
 #rotate b { display: block; margin-bottom: 8px; font-size: 24px; color: #fff; }

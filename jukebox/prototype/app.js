@@ -1,6 +1,6 @@
-/* Jukebox layout prototype. Data comes from deck.json; queue and playback are stubs. */
+/* The jukebox screen. The playback service (service/jukebox_service.py) owns the queue, random play, pause and skip; this page draws the
+   deck, sends taps and shows the service's state. */
 const PER_COL = 5;
-const MAX_WAIT = 100, COOLDOWN_MS = 1500, DEMO_SONG_MS = 12000;   // match service/jukebox_service.py
 
 function familyOf(genre) {
   const g = (genre || '').toLowerCase();
@@ -15,6 +15,7 @@ function familyOf(genre) {
 }
 
 const $ = (id) => document.getElementById(id);
+const PREVIEW = new URLSearchParams(location.search).has('preview');   // shown inside the deck builder: looks only, sends nothing
 
 /* The stage: the page is drawn at a fixed size (768 px high; 1024 to 1365 wide, following the screen's shape between 4:3 and 16:9)
    and scaled to fit, with dark bars where the screen is a different shape. A portrait or near-square screen gets a notice instead. */
@@ -22,11 +23,11 @@ const STAGE_H = 768;
 // Side lights (the 111 window has the button): auto = wherever the screen is wider than 16:9 (always there on wide screens), on = on any screen (the picture shrinks to make room).
 let lampMode = 'auto';
 try { lampMode = localStorage.getItem('jukeboxLights') === 'on' ? 'on' : 'auto'; } catch (e) { /* not remembered */ }
-if (location.search.includes('preview')) lampMode = 'auto';             // the builder's preview frame never shrinks
+if (PREVIEW) lampMode = 'auto';                                          // the builder's preview frame never shrinks
 const LAMP_EDGE = 8, LAMP_GAP = 8, LAMP_TUBE = 34, LAMP_FROST = 38, LAMP_W = 2 * LAMP_EDGE + LAMP_GAP + LAMP_TUBE + LAMP_FROST;   // the lights are a slim set hugging the stage; the frosted part is narrow
 function fitStage() {
   const vw = innerWidth, vh = innerHeight, shape = Math.min(16 / 9, Math.max(4 / 3, vw / vh));
-  const forced = lampMode === 'on' || location.search.includes('lamps');   // on: show the side lights even where the screen has no bars (the picture shrinks)
+  const forced = lampMode === 'on';                                        // on: show the side lights even where the screen has no bars (the picture shrinks)
   const w = Math.round(STAGE_H * shape), fit = Math.min(vw / w, vh / STAGE_H), app = $('app');
   // forced: where the screen has no side bars of its own, shrink the picture just enough to leave room for slim lights (letterboxing grows top and bottom too); a wide screen is left as it is
   const s = forced && (vw - w * fit) / 2 < LAMP_W ? Math.min(fit, (vw - 2 * LAMP_W) / w) : fit;
@@ -92,55 +93,41 @@ const book = $('book'), dots = $('dots');
 const prevBtns = [...document.querySelectorAll('.nav.prev')], nextBtns = [...document.querySelectorAll('.nav.next')];
 
 let LETTERS = [], deck = [], pages = [], pageIndex = 0, turning = false;
-let queue = [], nowPlaying = null, lastPickAt = 0, pendingLetter = null, pendingTimer = null;
-let party = false, paused = false, songEndsAt = 0, songLeft = 0, songTimer, pauseTimer;   // player state (stub)
+let queue = [], nowPlaying = null, pendingLetter = null, pendingTimer = null, paused = false;
 let codeBuf = '', lastCodeAt = 0, pickTimer;                                                           // hidden host codes: 999 skips, 111 opens the deck window, 86 removes a song
 let deckId = '', deckName = '', deckIndex = [];
-const recent = [];                                                                          // codes played lately, kept out of the random pick
-const PAUSE_STOP_MS = 5 * 60 * 1000;
-const REPEAT_GAP = 15;                      // a song can be picked again once this many songs have played since
 const tickerEl = document.querySelector('.ticker'), nowLabel = document.querySelector('.now-label');
 
-const colsPerPage = () => 2;                    // a page is two columns; landscape screens only, so always a spread of two pages
-const step = () => 2;                           // pages visible at once
+const COLS = 2, SPREAD = 2;                     // columns on a page, and pages on screen at once (landscape screens only)
 
 /* ---------- pages ---------- */
-// A page = two columns of 5 strips. The screen always shows two pages (a spread); phones and portrait screens are not supported.
+// A page = two columns of 5 strips. The screen always shows two pages (a spread).
 function buildPages() {
   const columns = LETTERS.map((letter, ci) => ({ letter, records: deck.slice(ci * PER_COL, ci * PER_COL + PER_COL) }));
   pages = [];
-  for (let i = 0; i < columns.length; i += colsPerPage()) pages.push(columns.slice(i, i + colsPerPage()));
+  for (let i = 0; i < columns.length; i += COLS) pages.push(columns.slice(i, i + COLS));
 }
 const pageOfLetter = (L) => pages.findIndex((p) => p.some((c) => c.letter === L));
-const viewStart = (p) => p - (p % step());
+const viewStart = (p) => p - (p % SPREAD);
 
 /* ---------- strip look ----------
    Selection codes are printed on the leaf (the red rail), not on the strip. The strip is paper that slides in:
    title A, an artist banner with HIT / OLDY / advisory labels at its ends, title B.
-   Colour: ?color=genre (default) | era | random.   Shape/typeface: ?style=random (default) | year.
-   Release year is not in deck.json yet, so a stand-in year is derived from the record's position. */
+   Colour follows the genre; shape and typeface are a fixed draw from the card's position. */
 const PALETTE = {                        // [paper, accent]
   rock: ['#ffb7a3', '#e8512f'], punk: ['#e1a6e3', '#8b1a8f'], indie: ['#c4d7f1', '#3f72d6'],
   hiphop: ['#ffc7a0', '#f07a28'], electronic: ['#ffd0ee', '#cf1f98'], soul: ['#c8e7c4', '#2f8a46'],
   roots: ['#eddfae', '#9a7418'], other: ['#d9d9e6', '#5d5d80']
 };
-const ERA_PALETTE = [PALETTE.roots, PALETTE.soul, PALETTE.hiphop, PALETTE.rock, PALETTE.punk, PALETTE.indie, PALETTE.electronic];
 const FONTS = ['serif', 'sans', 'mono'];
 const XMAS_PALETTE = ['#c30d23', '#06451f'];     // any strip with a Christmas song: red paper, dark green highlights, white titles
 const hash = (n) => (Math.imul(n + 7, 2654435761) >>> 0);
-const flags = new URLSearchParams(location.search);
 const ADV = /fuck|shit|cocksuck|bitch/i;     // stand-in until the host can mark explicit titles
 function styleOf(rec, gi) {
-  const year = rec.year || 1958 + (hash(gi) % 56);         // stand-in
-  const h = hash(gi * 3 + 1), decade = Math.min(6, Math.max(0, Math.floor((year - 1950) / 10)));
-  let pal = PALETTE[familyOf(rec.genre)];
-  if (flags.get('color') === 'era') pal = ERA_PALETTE[decade];
-  else if (flags.get('color') === 'random') pal = Object.values(PALETTE)[h % 8];
-  if (rec.xmas) pal = XMAS_PALETTE;                        // shape and typeface still vary
-  let sty = STYLES[STYLE_NAMES[h % STYLE_NAMES.length]], font = FONTS[(h >> 3) % 3];
-  if (flags.get('style') === 'year') { sty = STYLES[STYLE_NAMES[decade % STYLE_NAMES.length]]; font = FONTS[Math.floor(decade / 2) % 3]; }
-  if (flags.get('strip') && STYLES[flags.get('strip')]) sty = STYLES[flags.get('strip')];   // ?strip=hex forces one style
-  return { pal, sty, font, oldy: year < 1990, year };
+  const h = hash(gi * 3 + 1);
+  return { pal: rec.xmas ? XMAS_PALETTE : PALETTE[familyOf(rec.genre)],
+    sty: STYLES[STYLE_NAMES[h % STYLE_NAMES.length]], font: FONTS[(h >> 3) % 3],
+    oldy: !!rec.year && rec.year < 1990 };              // a song with no year gets no OLDY label
 }
 
 /* ---------- strip artwork from strip-styles/*.svg (drawn in Illustrator) ----------
@@ -245,7 +232,7 @@ function emptyCol(isRight) {
 function pageEl(page) {
   const el = document.createElement('div');
   el.className = 'page';
-  el.style.setProperty('--cols', colsPerPage());
+  el.style.setProperty('--cols', COLS);
   const cols = page || [];
   cols.forEach((col, ci) => {
     const c = document.createElement('div');
@@ -253,7 +240,7 @@ function pageEl(page) {
     col.records.forEach((rec, slot) => c.appendChild(stripEl(rec, col.letter, slot, ci === 1)));
     el.appendChild(c);
   });
-  for (let ci = cols.length; ci < colsPerPage(); ci++) el.appendChild(emptyCol(ci === 1));   // unused slots on the last leaf
+  for (let ci = cols.length; ci < COLS; ci++) el.appendChild(emptyCol(ci === 1));   // unused slots on the last leaf
   const shade = document.createElement('i'); shade.className = 'shade'; el.appendChild(shade);
   return el;
 }
@@ -310,8 +297,8 @@ function goTo(target) {
 
 function syncNav() {
   prevBtns.forEach((b) => (b.disabled = pageIndex <= 0));
-  nextBtns.forEach((b) => (b.disabled = pageIndex + step() >= pages.length));
-  const views = Math.ceil(pages.length / step()), cur = Math.floor(pageIndex / step());
+  nextBtns.forEach((b) => (b.disabled = pageIndex + SPREAD >= pages.length));
+  const views = Math.ceil(pages.length / SPREAD), cur = Math.floor(pageIndex / SPREAD);
   dots.innerHTML = Array.from({ length: views }, (_, i) => `<span class="dot${i === cur ? ' on' : ''}"></span>`).join('');
   syncKeys();
 }
@@ -365,11 +352,9 @@ $('numbers').addEventListener('click', (e) => {
 });
 
 /* ---------- selection and queue ----------
-   Live mode: when the playback service answers (service/jukebox_service.py), it owns the queue, random play,
-   pause and skip, and this page only sends taps and shows its state. Without the service (a plain static server) the page falls
-   back to the stub below, with 12-second demo songs. */
-let live = false, lastSig = '', deckStamp = '', seenStamp = '';   // stamp: which build of the deck this page loaded
-const api = (path, body) => fetch('api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+   The service owns the queue and playback: this page sends taps and shows its state. The builder's preview frame sends nothing. */
+let lastSig = '', deckStamp = '', seenStamp = '';   // stamp: which build of the deck this page loaded
+const api = (path, body) => PREVIEW ? new Promise(() => {}) : fetch('api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
   .then((r) => { if (!r.ok) throw new Error(path); return r.json(); });
 function applyState(st) {
   if (!st) return;
@@ -379,7 +364,7 @@ function applyState(st) {
   const sig = JSON.stringify([st.deck, st.stamp, st.queue.map((q) => q.deck + q.code), st.now && st.now.deck + st.now.code, st.paused, st.party]);
   if (sig === lastSig) return;                          // nothing changed: leave the ticker (and its scroll) alone
   lastSig = sig;
-  queue = st.queue; nowPlaying = st.now; paused = st.paused; party = st.party;
+  queue = st.queue; nowPlaying = st.now; paused = st.paused;
   const rebuilt = st.deck === deckId && !!st.stamp && !!deckStamp && st.stamp !== deckStamp;      // the same deck, rebuilt on the server
   if ((st.deck !== deckId || rebuilt) && deckIndex.some((d) => d.id === st.deck)) { loadDeck(st.deck, { announce: rebuilt ? false : !!deckId, keepPage: rebuilt }); return; }
   syncQueuedMarks(); updateTicker();
@@ -473,7 +458,7 @@ function showSoundNotice() {
 /* "Play on: Server | This device" in the 111 window. Both choices are always shown; the one in use is lit. */
 function showSoundBtn() {
   const box = $('playOn'); if (!box) return;
-  box.hidden = !live;
+  box.hidden = PREVIEW;
   const server = snd.out === 'server', here = iPlay();
   $('playServer').classList.toggle('on', server); $('playServer').setAttribute('aria-pressed', server); $('playServer').disabled = !snd.canServer;
   $('playDevice').classList.toggle('on', here); $('playDevice').setAttribute('aria-pressed', here);
@@ -488,61 +473,17 @@ function chooseSound(mode) {
 const flashCode = (code) => document.querySelectorAll(`.side[data-code="${code}"], .rail span[data-code="${code}"]`).forEach((s) => { s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash'); });
 function lookup(code) {
   const L = code.replace(/\d+$/, ''), n = parseInt(code.slice(L.length), 10);
-  const ci = LETTERS.indexOf(L), slot = Math.ceil(n / 2) - 1, rec = deck[ci * PER_COL + slot];
+  const rec = deck[LETTERS.indexOf(L) * PER_COL + Math.ceil(n / 2) - 1];
   if (!rec) return null;
   const a = n % 2 === 1;
-  return { code, deck: deckId, title: a ? rec.titleA : rec.titleB, artist: a ? rec.artistA : (rec.artistB || rec.artistA) };
+  return { title: a ? rec.titleA : rec.titleB, artist: a ? rec.artistA : (rec.artistB || rec.artistA) };
 }
-/* Queued songs are objects, not codes, so they keep playing after a deck swap; `deck` says which deck's code they carry. */
-const isLive = (code) => [...queue, nowPlaying].some((q) => q && q.code === code && q.deck === deckId);
 function select(code) {
   if (eightySix) { remove86(code); return; }
-  if (live) {
-    api('select', { code }).then((r) => { toast(r.msg); if (r.ok) flashCode(code); applyState(r.state); }).catch(() => toast('The jukebox is not answering'));
-    return;
-  }
-  const song = lookup(code);
-  if (!song) { toast('No such selection'); return; }
-  if (isLive(code)) { toast('Already in the queue'); return; }
-  if (recent.slice(-REPEAT_GAP).includes(code)) { toast('Played a moment ago. Try again later.'); return; }
-  if (queue.length >= MAX_WAIT) { toast('Queue is full. Try again in a minute.'); return; }
-  const wait = lastPickAt + COOLDOWN_MS - Date.now();
-  if (wait > 0) { toast('One moment...'); return; }
-  lastPickAt = Date.now();
-  queue.push(song);
-  document.querySelectorAll(`.side[data-code="${code}"], .rail span[data-code="${code}"]`).forEach((s) => { s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash'); });
-  toast(`${code} added: ${song.title}`);
-  syncQueuedMarks(); updateTicker();
-  party = true;
-  if (!nowPlaying) playNext();
-}
-/* Random mode: once the jukebox has been started (play button, or a first selection) it never goes quiet.
-   When the queue is empty it plays a random song; anything selected waits for the current song, then plays. */
-const allCodes = () => LETTERS.flatMap((L, ci) => deck.slice(ci * PER_COL, ci * PER_COL + PER_COL).flatMap((_, slot) => [L + (slot * 2 + 1), L + (slot * 2 + 2)]));
-function randomSong() {
-  const codes = allCodes();
-  const last = nowPlaying && nowPlaying.artist;
-  let pool = codes.filter((c) => !recent.includes(c) && !isLive(c));
-  const fresh = pool.filter((c) => lookup(c).artist !== last);
-  if (fresh.length) pool = fresh;
-  if (!pool.length) pool = codes;
-  const code = pool[Math.floor(Math.random() * pool.length)];
-  return { ...lookup(code), random: true };
-}
-function playNext() {
-  clearTimeout(songTimer);
-  nowPlaying = queue.shift() || (party ? randomSong() : null);
-  if (nowPlaying) { recent.push(nowPlaying.code); if (recent.length > 40) recent.shift(); }
-  songLeft = DEMO_SONG_MS;
-  if (nowPlaying && !paused) { songEndsAt = Date.now() + songLeft; songTimer = setTimeout(playNext, songLeft); }   // demo: every song lasts 12 s
-  syncQueuedMarks(); updateTicker();
+  api('select', { code }).then((r) => { toast(r.msg); if (r.ok) flashCode(code); applyState(r.state); }).catch(() => toast('The jukebox is not answering'));
 }
 function hostSkip() {
-  if (live) { api('skip', {}).then((r) => { if (r.ok) toast('Skipped'); applyState(r.state); }).catch(() => {}); return; }
-  if (!nowPlaying) return;
-  clearTimeout(pauseTimer); paused = false;
-  toast('Skipped');
-  playNext();                                      // next queued song, else a random one while the jukebox is on
+  api('skip', {}).then((r) => { if (r.ok) toast('Skipped'); applyState(r.state); }).catch(() => {});
 }
 
 /* 86 (diner slang for "take it off"): after 8, 6 the next title tapped leaves the deck and a fresh one takes its place,
@@ -559,7 +500,6 @@ function remove86(code) {
   const song = lookup(code);
   set86(false);
   if (!song) { toast('No such selection'); return; }
-  if (!live) { toast('86 needs the jukebox service'); return; }
   toast(`86: ${song.title} - finding another...`, 20000);
   api('86', { code, deck: deckId, title: song.title }).then((r) => { toast(r.msg, 4000); applyState(r.state); if (r.ok) askBlock(song); }).catch(() => toast('The jukebox is not answering'));
 }
@@ -577,22 +517,7 @@ $('blockAsk').addEventListener('click', (e) => {
 });
 $('eighty').addEventListener('click', () => set86(false));
 
-/* Paused for more than 5 minutes = the party has wandered off: random play stops.
-   A random song that was paused is dropped; a guest's queued song stays paused; the queue is kept. */
-function stopRandomAfterPause() {
-  party = false;
-  if (nowPlaying && nowPlaying.random) { nowPlaying = null; paused = false; songLeft = 0; }
-  toast('Random play stopped. Press play to start again.');
-  syncQueuedMarks(); updateTicker();
-}
-function togglePause() {
-  if (live) { api('pause', {}).then((r) => applyState(r.state)).catch(() => {}); return; }
-  if (!nowPlaying) { party = true; playNext(); return; }      // play with nothing playing = start random play (or the queue)
-  if (!paused) { songLeft = Math.max(0, songEndsAt - Date.now()); clearTimeout(songTimer); paused = true; pauseTimer = setTimeout(stopRandomAfterPause, PAUSE_STOP_MS); }
-  else { clearTimeout(pauseTimer); paused = false; songEndsAt = Date.now() + songLeft; songTimer = setTimeout(playNext, songLeft); }
-  updateTicker();
-}
-$('pp').addEventListener('click', togglePause);
+$('pp').addEventListener('click', () => api('pause', {}).then((r) => applyState(r.state)).catch(() => {}));
 function updateTicker() {
   $('qn').textContent = queue.length;
   const pp = $('pp');
@@ -618,8 +543,8 @@ function fitMarquee() {
   }
 }
 function syncQueuedMarks() {
-  const live = new Set([...queue, nowPlaying].filter((q) => q && q.deck === deckId).map((q) => q.code));
-  document.querySelectorAll('.side, .rail span').forEach((s) => s.classList.toggle('queued', live.has(s.dataset.code)));
+  const codes = new Set([...queue, nowPlaying].filter((q) => q && q.deck === deckId).map((q) => q.code));      // `deck` says which deck's code a song carries
+  document.querySelectorAll('.side, .rail span').forEach((s) => s.classList.toggle('queued', codes.has(s.dataset.code)));
 }
 book.addEventListener('click', (e) => { const s = e.target.closest('.side, .rail span'); if (s && !turning) select(s.dataset.code); });
 
@@ -630,18 +555,17 @@ function toast(msg, ms = 1600) {
 }
 
 /* ---------- navigation input ---------- */
-prevBtns.forEach((b) => b.addEventListener('click', () => goTo(pageIndex - step())));
-nextBtns.forEach((b) => b.addEventListener('click', () => goTo(pageIndex + step())));
+prevBtns.forEach((b) => b.addEventListener('click', () => goTo(pageIndex - SPREAD)));
+nextBtns.forEach((b) => b.addEventListener('click', () => goTo(pageIndex + SPREAD)));
 let sx = null, sy = null;
 book.addEventListener('pointerdown', (e) => { sx = e.clientX; sy = e.clientY; });
 book.addEventListener('pointerup', (e) => {
   if (sx === null) return;
   const dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
-  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) goTo(pageIndex + step() * (dx < 0 ? 1 : -1));
+  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) goTo(pageIndex + SPREAD * (dx < 0 ? 1 : -1));
 });
-addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') goTo(pageIndex + step()); if (e.key === 'ArrowLeft') goTo(pageIndex - step()); });
+addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') goTo(pageIndex + SPREAD); if (e.key === 'ArrowLeft') goTo(pageIndex - SPREAD); });
 
-/* ---------- boot ---------- */
 /* ---------- decks ----------
    decks/index.json lists the decks built from recipes/ (tools/build_decks.py); the chosen one is remembered on this device. */
 const getJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
@@ -649,8 +573,8 @@ async function loadDeck(id, opts) { showDeck(await getJSON(`decks/${id}.json`), 
 function showDeck(d, id, { announce, keepPage } = {}) {
   const at = keepPage && pages[pageIndex] ? pages[pageIndex][0].letter : null;
   LETTERS = d.letters; deck = d.records; deckId = id; deckName = d.name; deckStamp = seenStamp;
-  if (!flags.has('preview')) { try { localStorage.setItem('jukeboxDeck', id); } catch (e) { /* private mode: not remembered */ } }
-  recent.length = 0; setPending(null);
+  if (!PREVIEW) { try { localStorage.setItem('jukeboxDeck', id); } catch (e) { /* private mode: not remembered */ } }
+  setPending(null);
   buildKeypad(); buildPages(); $('numbers').classList.toggle('no-arrows', pages.length <= 2); showPage(at ? Math.max(0, pageOfLetter(at)) : 0); syncQueuedMarks(); updateTicker();
   if (announce) toast(`Loaded: ${d.name}`);
 }
@@ -687,15 +611,14 @@ $('adminList').addEventListener('click', (e) => {
 $('adminNo').addEventListener('click', () => { $('adminConfirm').hidden = true; wanted = null; });
 $('adminYes').addEventListener('click', () => {
   const id = wanted && wanted.id; closeAdmin(); if (!id) return;
-  if (live) api('deck', { id }).then((r) => { if (r.ok) applyState(r.state); else toast(r.msg); }).catch(() => toast('The jukebox is not answering'));   // the service swaps the deck for every device
-  else loadDeck(id, { announce: true });
+  api('deck', { id }).then((r) => { if (r.ok) applyState(r.state); else toast(r.msg); }).catch(() => toast('The jukebox is not answering'));   // the service swaps the deck for every device
 });
 $('adminClose').addEventListener('click', closeAdmin);
 $('admin').addEventListener('click', (e) => { if (e.target === $('admin')) closeAdmin(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdmin(); });
 
 /* ?preview=1 is for the deck builder page (builder.html): this page shows whatever deck the builder sends it, exactly as guests would see it. */
-if (flags.has('preview')) {
+if (PREVIEW) {
   loadStyles().then(() => {
     addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'spin-preview') showDeck(e.data.deck, 'preview'); });
     parent.postMessage({ type: 'spin-preview-ready' }, location.origin);
@@ -703,17 +626,13 @@ if (flags.has('preview')) {
 } else getJSON('decks/index.json').catch(() => null).then(async (idx) => {
   if (!idx) { location.replace('builder.html'); return; }          // no decks yet: first run, the builder page sets it up
   deckIndex = idx.decks.slice().sort((a, b) => a.order - b.order);
-  let want = flags.get('deck'); try { want = want || localStorage.getItem('jukeboxDeck'); } catch (e) { /* ignore */ }
-  let st = null;
-  if (!flags.has('stub')) { try { st = await api('state'); live = true; seenStamp = st.stamp || ''; } catch (e) { /* no service: stub mode */ } }   // ?stub=1 forces the stub
-  if (live) want = st.deck;      // one shared deck for every device
-  const id = deckIndex.some((d) => d.id === want) ? want : idx.default;
+  const st = await api('state').catch(() => null);               // one shared deck for every device; the last one seen, if the service is briefly away
+  let want = st && st.deck;
+  try { want = want || localStorage.getItem('jukeboxDeck'); } catch (e) { /* ignore */ }
+  if (st) seenStamp = st.stamp || '';
   await loadStyles();            // strips need their artwork before the first page is drawn
-  await loadDeck(id);
-  if (flags.has('page')) showPage(Math.min(pages.length - 1, +flags.get('page')));
-  if (live) { applyState(st); setInterval(pollState, 1500); }
-  else if (flags.has('demo')) ['A1', 'A4', 'B3'].forEach((c) => { lastPickAt = 0; select(c); });   // ?demo=1 queues three songs (stub mode only)
-  if (flags.has('admin')) openAdmin();
+  await loadDeck(deckIndex.some((d) => d.id === want) ? want : idx.default);
+  applyState(st); setInterval(pollState, 1500);
 });
 
 /* One resize handler: refit text, re-measure the ticker scroll, and tell the CSS how tall the ticker is (the vignette starts below it). */

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """86 one song: take it off a deck and put a fresh one in its place, picked by the deck's own recipe.
 
-    python3 -I tools/eighty_six.py <deck-id> <code> [--title=TITLE] [--library=PATH] [--db=PATH] [--target=DIR]
+    python3 -I tools/eighty_six.py <deck-id> <code> [--title=TITLE] [--db=PATH] [--target=DIR]
 
 The next best song by the same artist takes the slot, so the other side of the strip stays. If that artist has no other
 song that fits, the whole strip is replaced by a new artist. The removed song goes in data/86.json and stays out of this
@@ -27,7 +27,7 @@ class Deck:
         self.map_file = os.path.join(juke, 'data', 'tracks', deck_id + '.json')
         self.deck = json.load(open(self.deck_file, encoding='utf-8'))
         self.map = json.load(open(self.map_file, encoding='utf-8'))
-        self.by_title, self.by_artist, self.by_id = M.load_library(db, live=True)
+        self.by_title, self.by_artist, self.by_id = M.load_library(db)
 
     def file_for(self, song, year=None):
         """The Navidrome file for a library song, or None: only songs that can be played may go on the deck."""
@@ -48,6 +48,13 @@ def rules(recipe):
     if recipe.get('main_max') or recipe.get('filler'):
         yield {'genre': filler.get('genre'), 'min_listens': filler.get('min_listens', B.MIN_LISTENS)}
         yield {'min_listens': B.MIN_LISTENS}
+
+
+def put_card(record, card, a, b, year):
+    """Write a new card into a strip's record; a and b are the files its two songs play from."""
+    record.update(titleA=a['title'], titleB=b['title'], artistA=a['artist'],
+                  artistB=None if b['artist'].lower() == a['artist'].lower() else b['artist'],
+                  genre=card['A'].get('Genre') or '', year=year, fmtA=B.fmt(card['A']), fmtB=B.fmt(card['B']), hit=False)
 
 
 def same_artist(d, record, side, on_deck):
@@ -110,7 +117,7 @@ def install(juke, d, added, measure=True):
     write(d.deck_file, text)
 
 
-def eighty_six(juke, deck_id, code, expect, xml, db):
+def eighty_six(juke, deck_id, code, expect, db):
     B.BANNED_FILE = os.path.join(juke, 'data', '86.json')
     B.BLOCK_FILE = B.sidedb.PATH if os.path.realpath(juke) == os.path.realpath(B.ROOT) else os.path.join(juke, 'data', 'spinomatic.db')
     d = Deck(juke, deck_id, db)
@@ -125,7 +132,7 @@ def eighty_six(juke, deck_id, code, expect, xml, db):
     if expect is not None and expect != title:
         return {'ok': False, 'msg': 'That strip has changed. Try again.'}
 
-    B.load(xml)
+    B.load(db)
     B.BANNED = B.banned_for(deck_id) | {B.song_key(artist, title)}
     on_deck = {B.song_key(r['artist' + s] or r['artistA'], r['title' + s]) for r in d.deck['records'] for s in 'AB'}
     codes = {s: f'{letter}{(number - 1) // 2 * 2 + i}' for i, s in enumerate('AB', 1)}
@@ -146,9 +153,7 @@ def eighty_six(juke, deck_id, code, expect, xml, db):
         if not found:
             return {'ok': False, 'msg': 'Nothing else fits this deck, so the song stays'}
         card, a, b, year = found
-        record.update(titleA=a['title'], titleB=b['title'], artistA=a['artist'],
-                      artistB=None if b['artist'].lower() == a['artist'].lower() else b['artist'],
-                      genre=card['A'].get('Genre') or '', year=year, fmtA=B.fmt(card['A']), fmtB=B.fmt(card['B']), hit=False)
+        put_card(record, card, a, b, year)
         d.map['tracks'][codes['A']], d.map['tracks'][codes['B']] = a, b
         changed, added = [codes['A'], codes['B']], [a, b]
 
@@ -172,7 +177,7 @@ def main():
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     juke = os.path.abspath(opts.get('target') or os.path.join(HERE, '..'))
     db = opts.get('db') or J.NAVIDROME_DB
-    print(json.dumps(eighty_six(juke, args[0], args[1].upper(), opts.get('title'), opts.get('library') or db, db)))
+    print(json.dumps(eighty_six(juke, args[0], args[1].upper(), opts.get('title'), db)))
 
 
 if __name__ == '__main__':

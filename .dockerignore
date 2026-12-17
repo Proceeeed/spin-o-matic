@@ -4,4 +4,5 @@
 **/*.pyc
 jukebox/data
 jukebox/personal
+jukebox/tests
 docs

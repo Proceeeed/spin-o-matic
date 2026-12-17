@@ -8,7 +8,7 @@ The builder is for the host, not the guests. It stays OFF until personal/setting
 that lasts 8 hours (kept in memory: a restart logs everyone out). After 5 wrong PINs the login pauses for a minute.
 There is no encryption on a home network's plain http: keep the jukebox off the internet.
 """
-import collections, hmac, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
+import hmac, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JUKE = os.path.abspath(os.path.join(HERE, '..'))

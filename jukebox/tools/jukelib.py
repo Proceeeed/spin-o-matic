@@ -1,6 +1,6 @@
 """Shared helpers for the deck tools: library filters, and cached MusicBrainz / ListenBrainz lookups.
-Imported by the deck tools. Network calls go through curl (the python.org build has no CA bundle)."""
-import csv, json, os, plistlib, re, sqlite3, subprocess, sys, time, urllib.parse
+Imported by the deck tools."""
+import collections, http.client, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -15,7 +15,7 @@ SKIPGENRE = re.compile(config.skip_genres() or r'(?!)', re.I)   # genres kept of
 # Collections (and live albums): their release date says nothing about when a song first came out.
 COLLECTION = re.compile(r'greatest|best of|anthology|collection|singles|essential|\bhits\b|retrospective|^remasters?$', re.I)
 
-# genre family -> (regex on genre, number of cards wanted). 24 letters x 5 records = 120.
+# genre family -> (regex on genre, number of cards wanted, out of 120)
 FAMILIES = [
     ('indie',      r'indie|alternative|shoegaze|dream pop|lo-?fi|post-?rock|new wave|britpop', 16),
     ('rock',       r'^rock|classic rock|hard rock|blues rock|southern rock|garage|stoner|grunge|psychedelic|progressive', 15),
@@ -62,7 +62,6 @@ def family(genre):
 
 def genre_mix(T, ok):
     """{genre: songs} for the library's own genres (each song's first genre): what standard decks are shared out by."""
-    import collections
     n = collections.Counter()
     for tid, t in T.items():
         if ok(tid, t):
@@ -73,7 +72,6 @@ def genre_mix(T, ok):
 def genre_quotas(mix, total, share=0.15, floor=5):
     """Cards per genre out of `total`: the square root of each genre's size (so a small genre still has a place), no genre over `share`
     of the deck, genres under `floor` songs left to the top-up. Always adds up to `total`."""
-    import math
     w = {g: math.sqrt(n) for g, n in mix.items() if n >= floor}
     if not w: return {}
     w = dict(sorted(w.items(), key=lambda x: -x[1])[:total])
@@ -92,26 +90,20 @@ def genre_quotas(mix, total, share=0.15, floor=5):
     while sum(q.values()) < total: q[left[i % len(left)]] += 1; i += 1
     return q
 
+def spelling(t):
+    """The artist a song is filed under: the album artist, except on compilations."""
+    return (t.get('Album Artist') if t.get('Album Artist') and not t.get('Compilation') else t['Artist']).strip()
+
 def artist_key(t):
-    a = t.get('Album Artist') if t.get('Album Artist') and not t.get('Compilation') else t.get('Artist')
-    return re.sub(r'^the ', '', FEATURING.sub('', a).strip().lower())      # "X feat. Y" is still X
+    return re.sub(r'^the ', '', FEATURING.sub('', spelling(t)).strip().lower())      # "X feat. Y" is still X
 
 def artist_names(T, ok):
     """{artist_key: most common spelling} for every playable track with a genre family, plus its track count."""
-    import collections
     names = collections.defaultdict(collections.Counter)
     for tid, t in T.items():
         if ok(tid, t) and family(t.get('Genre')):
-            names[artist_key(t)][(t.get('Album Artist') if t.get('Album Artist') and not t.get('Compilation') else t['Artist']).strip()] += 1
+            names[artist_key(t)][spelling(t)] += 1
     return {k: (c.most_common(1)[0][0], sum(c.values())) for k, c in names.items()}
-
-def sample_titles(T, ok):
-    """{artist_key: song titles, most played first}."""
-    import collections
-    out = collections.defaultdict(list)
-    for tid, t in sorted(T.items(), key=lambda x: -x[1].get('Play Count', 0)):
-        if ok(tid, t) and family(t.get('Genre')): out[artist_key(t)].append(t['Name'])
-    return out
 
 def norm(s):
     """Title key for matching: lowercase, drop (parentheticals) and punctuation."""
@@ -119,7 +111,6 @@ def norm(s):
     return re.sub(r'[^a-z0-9]', '', s.replace('&', 'and'))
 
 NAVIDROME_DB = config.navidrome_db()
-ITUNES_GENRES = os.path.join(HERE, '..', 'data', 'genres_before.csv')       # optional: path,genre rows from before a re-tagging
 KINDS = {'MP3': 'MPEG audio file', 'MP2': 'MPEG audio file', 'ALAC': 'Apple Lossless audio file', 'AAC': 'AAC audio file'}
 
 # ---------- tidying names as they are read (the files are never changed) ----------
@@ -190,14 +181,10 @@ def navidrome_playlists(db):
     return source(db).playlists()
 
 def navidrome_tracks(db):
-    """The library as Navidrome sees it, shaped like the iTunes track list the builder works on. Read in place, read-only.
+    """The library as Navidrome sees it: {song id: song}, in the shape the builder works on. Read in place, read-only.
 
     Genre is the song's FIRST genre (MusicBrainz lists the main one first), so a passing secondary tag does not put a song in a
-    deck. `Holiday` is set if any genre says so, now or before the tagging: MusicBrainz rarely tags Christmas."""
-    was_holiday = set()
-    if os.path.exists(ITUNES_GENRES):
-        with open(ITUNES_GENRES, encoding='utf-8', newline='') as f:
-            was_holiday = {row[0] for row in csv.reader(f) if any(CHRISTMAS.search(x) for x in row[1:])}
+    deck. `Holiday` is set if any of its genres says so."""
     T, paths = {}, {}
     for s in source(db).songs(config.library_prefix()):
         id_, path, title, artist, aa, album, comp = s['id'], s['path'], s['title'], s['artist'], s['album_artist'], s['album'], s['compilation']
@@ -211,7 +198,7 @@ def navidrome_tracks(db):
                   'First': min(years) if first and not collection else None,     # the tagged first release, when it can be trusted
                   'Kind': KINDS.get(s['codec'], f'{suffix.upper()} audio file'),
                   'Recording': s['recording'], 'ArtistMbid': s['artist_mbid'], 'Track': s['track'],
-                  'Holiday': path in was_holiday or any(CHRISTMAS.search(g) for g in genres)}
+                  'Holiday': any(CHRISTMAS.search(g) for g in genres)}
     uid, _ = navidrome_account(db)
     ann = source(db).annotations(uid)
     here = sidedb.jukebox_plays()                                    # played on this jukebox and not also counted by the server
@@ -227,26 +214,15 @@ def navidrome_tracks(db):
     return T
 
 def load_library(path):
-    """Returns (tracks, must, excluded, ok) from Navidrome's database (a .db path) or an iTunes XML export."""
-    if not path.lower().endswith('.xml'):
-        lib = {'Tracks': navidrome_tracks(path), 'Playlists': []}
-    else:
-        with open(path, 'rb') as f: lib = plistlib.load(f)
-    T = lib['Tracks']
-    byname = {p['Name']: p for p in lib['Playlists']}
-    ids = lambda n: {str(i['Track ID']) for i in byname[n].get('Playlist Items', [])} if n in byname else set()
-    must, excl = set(), set()                                      # no playlist boosts or excludes songs
+    """Returns (tracks, ok) from Navidrome's database, or the music server if one is signed in."""
+    T = navidrome_tracks(path)
     def ok(tid, t, allow=None):
         """allow: optional compiled regex; a genre it matches is NOT skipped (e.g. Christmas for the holiday deck)."""
-        if tid in excl: return False
-        if t.get('Podcast') or t.get('Movie') or t.get('TV Show'): return False   # unchecked (Disabled) is ignored: it only meant 'keep off the iPod'
-        k = t.get('Kind') or ''
-        if 'video' in k or 'Audible' in k or 'stream' in k: return False
         if not t.get('Name') or not t.get('Artist'): return False
         g = t.get('Genre') or ''
         if t.get('Holiday') and not CHRISTMAS.search(g): g += '; holiday'
         return not (SKIPGENRE.search(g) and not (allow and allow.search(g)))
-    return T, must, excl, ok
+    return T, ok
 
 # ---------- cached lookups ----------
 _cache, _seen = None, {}
@@ -265,18 +241,21 @@ def token():
 
 _last = 0.0
 def get_json(url, auth=False, gap=1.1, retries=5, post=None):
-    """GET with a polite gap between calls and retries on 429/503. Returns parsed JSON or None."""
+    """GET (POST with `post`) with a polite gap between calls and retries on 429/503. Returns parsed JSON or None."""
     global _last
+    headers = {'User-Agent': UA}
+    if auth: headers['Authorization'] = 'Token ' + token()
+    if post is not None: headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(url, data=None if post is None else json.dumps(post).encode(), headers=headers)
     for attempt in range(retries):
         time.sleep(max(0, _last + gap - time.time())); _last = time.time()
-        cmd = ['curl', '-s', '-m', '40', '-w', '\n%{http_code}', '-A', UA, url]
-        if auth: cmd[1:1] = ['-H', 'Authorization: Token ' + token()]
-        if post is not None: cmd[1:1] = ['-H', 'Content-Type: application/json', '--data-binary', json.dumps(post)]
-        out = subprocess.run(cmd, capture_output=True, text=True).stdout
-        body, _, code = out.rpartition('\n')
-        if code in ('429', '503', '000', '502', '504'): time.sleep(4 * (attempt + 1)); continue
-        try: return json.loads(body) if code == '200' else None
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r: return json.load(r) if r.status == 200 else None
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 502, 503, 504): return None
         except ValueError: return None
+        except (OSError, http.client.HTTPException): pass              # no answer: try again
+        time.sleep(4 * (attempt + 1))
     return None
 
 # ---------- popularity by MusicBrainz id (ListenBrainz: plays by everyone who uses it, never the owner's) ----------

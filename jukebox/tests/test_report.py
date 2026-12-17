@@ -15,8 +15,8 @@ class Report(unittest.TestCase):
         B.T = {str(i): s for i, s in enumerate([
             song(1, 'Ann'), song(2, 'Ann'), song(3, 'Bob', genre=''), song(4, 'Bob', genre=''), song(5, 'Cy', year=0),
             song(6, 'Cy', mbid=''), song(7, 'Di', genre='Polka'), song(8, 'Ed', year=0, mbid=''), song(9, 'Fay', genre='')])}
-        B.T['8']['Podcast'] = True
-        B.ok = lambda tid, t, allow=None: not t.get('Podcast')
+        B.T['8']['Artist'] = ''
+        B.ok = lambda tid, t, allow=None: bool(t['Artist'])
         B.FAM_NAMES, B.POP, B.NEVER, B.BANNED = {}, {}, set(), set()
     def tearDown(self): B.T, B.ok, B.FAM_NAMES, B.POP, B.NEVER, B.BANNED = self.old
     def test_library_health_counts_gaps_in_music_only(self):
@@ -24,7 +24,7 @@ class Report(unittest.TestCase):
     def test_every_song_left_out_has_one_reason(self):
         why = collections.Counter()
         got = B.pool({'any_genre': True, 'min_listens': 0}, why=why)
-        self.assertEqual((len(got), dict(why)), (8, {'not music (podcast, video, no title or artist)': 1}))
+        self.assertEqual((len(got), dict(why)), (8, {'no title or artist': 1}))
     def test_genre_needed_and_missing(self):
         old, J.GENRE_MODE = J.GENRE_MODE, 'families'
         try:

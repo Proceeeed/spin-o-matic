@@ -97,7 +97,7 @@ def main():
     with open(sidedb.PATH + '.similar.lock', 'w') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: return                                     # another run is at it
-        T = J.load_library(next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB))[0]
+        T, _ = J.load_library(next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB))
         update(wanted(T, deck_song_ids(juke)))
 
 

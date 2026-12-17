@@ -23,12 +23,12 @@ def sources():
     T = B.T
     rated = collections.Counter(t['Rating'] for t in T.values() if t.get('Rating'))
     # the library's own genres: each song's FIRST genre (what a deck's genre filter reads), with how many songs have it
-    firsts = collections.Counter((t.get('Genre') or '').strip() for t in T.values() if not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')))
+    firsts = collections.Counter((t.get('Genre') or '').strip() for t in T.values())
     firsts.pop('', None)
-    every = collections.Counter(x.strip() for t in T.values() if not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')) for x in set(t.get('Genres') or []))
+    every = collections.Counter(x.strip() for t in T.values() for x in set(t.get('Genres') or []))
     every.pop('', None)
     genres_all = [{'name': g, 'songs': n, 'hidden': bool(J.SKIPGENRE.search(g)), 'first': g in firsts} for g, n in sorted(every.items(), key=lambda x: (-x[1], x[0].lower()))]
-    holiday = sum(1 for t in T.values() if t.get('Holiday') and not (t.get('Podcast') or t.get('Movie') or t.get('TV Show')))     # songs tagged Christmas or holiday in any genre, or before a re-tagging
+    holiday = sum(1 for t in T.values() if t.get('Holiday'))     # songs tagged Christmas or holiday in any genre
     genres = [{'name': g, 'songs': n, 'hidden': bool(J.SKIPGENRE.search(g))} for g, n in sorted(firsts.items(), key=lambda x: (-x[1], x[0].lower()))]
     return {'ok': True, 'songs': len(T), 'accounts': [u[1] for u in J.navidrome_users(db)], 'account': uname, 'notes': list(dict.fromkeys(J.NOTES)),
             'playlists': [{'name': n, 'owner': p['owner'], 'songs': len(p['songs'])} for n, p in sorted(J.navidrome_playlists(db).items())],

@@ -1,8 +1,5 @@
 """Spin-O-Matic's own database (data/spinomatic.db). Everything the jukebox learns or records goes here, never into the music
 server: the songs it played, what it looked up (popularity, years, similar artists) and what was blocked. Standard library only.
-
-The first time it is opened it takes in the files that held these before (lookup_cache.json, blocked.json, playlog.jsonl in the
-same folder) and leaves them where they are.
 """
 import json, os, sqlite3
 import config
@@ -10,7 +7,6 @@ import config
 # Beside the jukebox's state: data/, unless JUKEBOX_STATE_DIR says otherwise (a second, test instance keeps its counts apart).
 PATH = os.path.join(config.env('JUKEBOX_STATE_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data'), 'spinomatic.db')
 SCHEMA = """
-create table if not exists meta (key text primary key, value text);
 create table if not exists lookups (part text, key text, value text, primary key (part, key));
 create table if not exists blocked (kind text, artist text, title text);
 create table if not exists plays (ts integer, event text, deck text, code text, song_id text, artist text, title text, random integer);
@@ -25,43 +21,15 @@ def connect(path=None):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path, timeout=30)          # several builds and the service share it: wait for a writer, never fail
     con.executescript(SCHEMA)
-    if not con.execute("select 1 from meta where key = 'imported'").fetchone(): _take_in(con, os.path.dirname(os.path.abspath(path)))
     return con
-
-
-def _read(path):
-    try:
-        with open(path, encoding='utf-8') as f: return json.load(f)
-    except (OSError, ValueError): return None
-
-
-def _take_in(con, folder):
-    with con:
-        con.execute('begin immediate')
-        if con.execute("select 1 from meta where key = 'imported'").fetchone(): return          # another process just did it
-        for part, entries in (_read(os.path.join(folder, 'lookup_cache.json')) or {}).items():
-            if isinstance(entries, dict):
-                con.executemany('insert or ignore into lookups values (?,?,?)', ((part, k, json.dumps(v, ensure_ascii=False)) for k, v in entries.items()))
-        old = _read(os.path.join(folder, 'blocked.json')) or {}
-        con.executemany('insert into blocked values (?,?,?)', [('artist', a, '') for a in old.get('artists', [])] + [('song', a, t) for a, t in old.get('songs', [])])
-        try:
-            with open(os.path.join(folder, 'playlog.jsonl'), encoding='utf-8') as f:
-                for line in f:
-                    try: add_play(con, json.loads(line))
-                    except (ValueError, AttributeError): pass
-        except OSError: pass
-        con.execute("insert into meta values ('imported', '1')")
-
-
-def add_play(con, rec):
-    con.execute('insert into plays values (?,?,?,?,?,?,?,?)', (rec.get('ts'), rec.get('event'), rec.get('deck'), rec.get('code'), rec.get('id'),
-                                                              rec.get('artist'), rec.get('title'), int(bool(rec.get('random')))))
 
 
 def log_play(rec, path=None):
     con = connect(path)
     try:
-        with con: add_play(con, rec)
+        with con:
+            con.execute('insert into plays values (?,?,?,?,?,?,?,?)', (rec.get('ts'), rec.get('event'), rec.get('deck'), rec.get('code'), rec.get('id'),
+                                                                      rec.get('artist'), rec.get('title'), int(bool(rec.get('random')))))
     finally: con.close()
 
 

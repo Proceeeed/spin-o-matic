@@ -44,7 +44,7 @@ The title strips come in four styles: arrows, bars, hex and stars. I drew them i
 
 ## What you need
 - A Linux computer connected to speakers, with PipeWire
-- Python 3, `mpv`, `ffmpeg` and `curl`
+- Python 3, `mpv` and `ffmpeg`
 - [Navidrome](https://www.navidrome.org/) on the same computer, finished scanning your music. Optional: Navidrome splits genre tags at slashes by
   default, so "Hip Hop/Rap" becomes two genres. To keep such names whole, put `[Tags.genre]` and `Split = [";"]` in its `navidrome.toml`.
 - Optional: a free [ListenBrainz](https://listenbrainz.org/) account, for its user token. It adds what the world listens to, so decks favor
@@ -136,7 +136,7 @@ python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
 
 ## What decks leave out
 The Library tab of the builder page (`builder.html`, behind the host PIN) shows all of this for your library.
-- **Not music:** podcasts, video, and genres such as spoken word and sound effects.
+- **Not music:** genres such as podcast, spoken word and sound effects are kept off standard decks.
 - **Christmas and holiday songs:** kept off the regular decks, and the Holiday deck uses them. A setting (`skip_genres`) and a box on the Settings tab.
 - **Blocked songs and artists:** see 86 above.
 - **Songs with no genre or year tag:** only when a deck filters by that tag. The preview says how many were left out and why.
@@ -162,7 +162,7 @@ The page has no encryption of its own, so keep the jukebox on your home network.
 
 ### Similar-artist matches
 When a deck runs short, it is topped up with "filler". Turn on **Improve filler with similar-artist matches** on the Settings page and filler
-follows what listeners play together: ListenBrainz is asked which artists go with the deck's (only their public MusicBrainz ids are sent), and
+follows what listeners play together: ListenBrainz is asked which artists go with the deck's (only their public MusicBrainz ids are sent; no account or token is needed), and
 songs by those you own come before the genre-and-decade fill. Installed decks are updated too, when nothing is queued and nobody has picked a
 song for five minutes. Only filler cards change, a few at a time, and the Library tab lists each swap with an Undo. It is off unless you turn it
 on. Decks built before this version need one rebuild first, so that their filler cards are marked. Songs without MusicBrainz ids are not
@@ -198,8 +198,7 @@ popularity and release years. With similar-artist matches on, ListenBrainz is al
 leaves your computer. Your music files are never changed or uploaded.
 
 ## Where it is going
-This release needs Linux and a terminal to start. The aim is a setup that works on more than Linux and needs no command line: a container
-image, and a way to play the music on the screen's own device.
+This release needs Linux, and a terminal to install and start it. The aim is a setup that works on more than Linux and needs no command line.
 
 ## License
 - **Code:** Copyright (C) 2026 Proceeeed. [GNU GPL version 3](LICENSE) or, at your option, any later version. It comes with no warranty.

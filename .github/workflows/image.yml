@@ -29,7 +29,7 @@ jobs:
           docker run -d --name check -p 127.0.0.1:8877:8877 spin-o-matic:check
           for i in $(seq 30); do curl -fs http://127.0.0.1:8877/api/state && break; sleep 1; done
           curl -fs http://127.0.0.1:8877/api/state | grep -q '"setup": *true'
-          docker run --rm --entrypoint sh spin-o-matic:check -c 'mpv --version >/dev/null && ffmpeg -version >/dev/null && curl --version >/dev/null'
+          docker run --rm --entrypoint sh spin-o-matic:check -c 'mpv --version >/dev/null && ffmpeg -version >/dev/null'
           docker logs check; docker rm -f check
       - uses: docker/login-action@v3
         with:

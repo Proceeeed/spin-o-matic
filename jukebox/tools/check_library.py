@@ -36,7 +36,7 @@ def main():
     off = collections.Counter((t.get('Genre') or '').strip() for t in usable.values() if (t.get('Genre') or '').strip() and not J.family(t.get('Genre')))
     top_share = round(100 * max(mix.values()) / max(1, sum(mix.values()))) if mix else 0
     print(f'Songs Navidrome knows:            {len(T):,}')
-    print(f'Songs a deck can use:             {len(usable):,}  (podcasts and video are never used; genres in the "skip_genres" setting, Christmas by default, are kept off regular decks)')
+    print(f'Songs a deck can use:             {len(usable):,}  (genres in the "skip_genres" setting, Christmas by default, are kept off regular decks)')
     print(f'Artists:                          {len(artists):,}  ({two:,} with two or more songs)')
     print(f'Songs with MusicBrainz ids:       {pct(ids)}%  (lets the popularity lookup be fast and exact)')
     print(f'Songs with a year:                {pct(years)}%')

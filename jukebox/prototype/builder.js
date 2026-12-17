@@ -31,8 +31,12 @@ $('loginForm').addEventListener('submit', async (e) => {
 });
 
 let setupInfo = null;
+const getSetup = () => fetch('api/setup/status').then((r) => r.json()).catch(() => null);
+async function loadDeckNow(id) {                                  // the same call the 111 window makes: for every screen
+  return fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+}
 async function start() {
-  setupInfo = await fetch('api/setup/status').then((r) => r.json()).catch(() => null);
+  setupInfo = await getSetup();
   if (setupInfo && !setupInfo.pin_set) return showSetup();           // a brand-new install: the first step needs no sign-in
   if (!token) return showLogin('');
   const { status, data } = await host('status');
@@ -76,7 +80,7 @@ $('decksView').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const id = b.dataset.id, msg = $('decksMsg');
   if (b.dataset.act === 'load') {
-    const r = await fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+    const r = await loadDeckNow(id);
     msg.textContent = r.msg || ''; if (r.ok) showDecks();
   } else if (b.dataset.act === 'example') {
     editDeck({ recipe: examples.find((x) => x.id === id).recipe }, true);
@@ -99,7 +103,7 @@ $('decksView').addEventListener('click', async (e) => {
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false;
 
-const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genreRaw: false, genrePick: [], genreAll: false, holiday: false, split: 'auto',
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
 
 async function newDeck(model) {
@@ -247,7 +251,7 @@ function recipe(forPreview) {
   if (first.length) r.genre = list(first);                                                  // a first genre: matched on the song's first genre only
   if (other.length) anyParts.push(list(other));                                             // any other tag: matched on every genre of the song
   if (m.holiday) anyParts.push('^holiday$');                                                // the Holiday songs entry: the builder's own holiday mark
-  if (words.length) anyParts.push(m.genreRaw ? m.genre : words.map(esc2).join('|'));        // typed words: any genre of the song contains them
+  if (words.length) anyParts.push(words.map(esc2).join('|'));        // typed words: any genre of the song contains them
   if (anyParts.length) r.genre_any = anyParts.join('|');
   const skip = sources.skip_pattern && new RegExp(sources.skip_pattern, 'i');                // genres the settings keep off the decks: asking for one by name allows it
   if (skip && (m.holiday || [...m.genrePick, ...words].some((x) => skip.test(x)))) r.allow_genre = sources.skip_pattern;
@@ -271,7 +275,7 @@ async function runPreview() {
   }
   preview = data; if (data.seed != null) m.seed = data.seed;                 // the same seed builds the deck you are looking at
   st.textContent = (data.about || '') + (data.cards !== cards() ? `. The deck has ${data.cards} cards.` : '.');
-  $('pvBody').innerHTML = `<div class="pv-grid"><div class="pv" id="pv"><iframe src="index.html?preview=1&stub=1" title="What guests will see"></iframe></div>
+  $('pvBody').innerHTML = `<div class="pv-grid"><div class="pv" id="pv"><iframe src="index.html?preview=1" title="What guests will see"></iframe></div>
     <div class="report">${reportHtml(data)}${m.rank === 'random' || m.srcType === 'playlists' ? '<p><button class="btn small" data-act="reshuffle">Shuffle again</button></p>' : ''}</div></div>`;
   pvFrame = $('pv').firstChild; pvReady = false; pvDeck = { name: m.name.trim() || 'Preview', letters: data.letters, records: data.records };
   fitPreview();
@@ -339,7 +343,6 @@ function field(e) {
     if (v && i < 0) list.push(t.value); if (!v && i >= 0) list.splice(i, 1);
   } else if (f === 'minRating') m.minRating = +v;
   else if (f === 'srcType') { m.srcType = v; if (v === 'starred' || v === 'rating') m.rank = 'stars'; m.seed = null; }
-  else if (f === 'genre') { m.genre = v; m.genreRaw = false; }
   else m[f] = v;
   if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = false; m.seed = null; }
   if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT') && f !== 'lookup') { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
@@ -383,7 +386,7 @@ $('progress').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   if (b.dataset.act === 'back') showTab('decks');
   else if (b.dataset.act === 'loadnew') {
-    const r = await fetch('api/deck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.id }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
+    const r = await loadDeckNow(b.dataset.id);
     $('pgMsg').textContent = r.msg || '';
   }
 });
@@ -415,8 +418,8 @@ function healthHtml(d, choose) {                    // choose: setup offers the 
       : 'This install uses the older fixed list of eleven genre families (the "genre_mode" setting). Songs whose genre fits none of them are left out of standard decks.'}
       ${Object.keys(d.genres_not_music || {}).length ? `<br><small style="color:var(--dim)">${d.genre_mode === 'library' ? 'Kept off as not music' : 'Left out because they fit no family'}: ${Object.entries(d.genres_not_music).map(([g, n]) => `${esc(g)} (${fmt(n)})`).join(', ')}.</small>` : ''}</p>
     <h3>Left out on purpose</h3>${choose ? `<p><label><input type="checkbox" id="xmasOff" ${d.skip_genres ? 'checked' : ''}> Keep Christmas and holiday songs off the regular decks</label>
-      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them. Podcasts and video are never used.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
-      : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab. Podcasts and video are never used.</p>`}
+      <small style="color:var(--dim)"> (${fmt(d.christmas || 0)} in this library; the Holiday deck still uses them.)</small></p><p class="msg" id="xmasMsg" role="status"></p>`
+      : `<p>Christmas and holiday songs (${fmt(d.christmas || 0)} in this library) are ${d.skip_genres ? 'kept off the regular decks' : 'allowed on every deck'}. Change this on the Settings tab.</p>`}
     ${(d.genre_hints || []).length ? `<h3>Genres you might add</h3><p>These artists have songs with no genre. This is the genre of the artists their listeners also play. Nothing is written to your files.</p><div class="report"><table>${d.genre_hints.map((h) => `<tr><td>${esc(h.artist)}</td><td>${fmt(h.songs)} songs</td><td>${esc(h.genre)}</td></tr>`).join('')}</table></div>` : ''}
     <h3>Your own listening</h3><p>${fmt(d.starred)} starred · ${fmt(d.rated)} rated · ${fmt(d.played)} played. Used by decks ranked by stars or plays.</p>${acc}
     ${(d.notes || []).length ? `<div class="note">${esc(d.notes.join(' '))}</div>` : ''}`;
@@ -478,7 +481,7 @@ async function showSettings(note) {
     <p class="msg" id="mAcct" role="status"></p>
     <h3>Similar-artist matches</h3>
     <p><label><input type="checkbox" id="stSimilar" ${c.similar ? 'checked' : ''}> Improve filler with similar-artist matches</label></p>
-    <p><small style="color:var(--dim)">Filler is what tops up a deck that runs short. With this on, the jukebox asks ListenBrainz which artists go with yours, sending only their public MusicBrainz ids, and swaps filler cards for songs by those artists when nothing is queued. The Library tab lists each swap, with undo. Decks built before this need one rebuild.</small></p>
+    <p><small style="color:var(--dim)">Filler is what tops up a deck that runs short. With this on, the jukebox asks ListenBrainz which artists go with yours, sending only their public MusicBrainz ids (no account or token needed), and swaps filler cards for songs by those artists when nothing is queued. The Library tab lists each swap, with undo. Decks built before this need one rebuild.</small></p>
     <p class="msg" id="mSimilar" role="status"></p>
     <h3>Christmas and holiday songs</h3>
     <p><label><input type="checkbox" id="stXmas" ${c.keep_christmas_off ? 'checked' : ''}> Keep them off the regular decks</label></p>
@@ -578,7 +581,7 @@ async function renderSetup() {
       const r = await fetch('api/setup/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('spin').value }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));
       if (!r.token) { $('sm').textContent = r.msg || 'That did not work.'; return; }
       token = r.token; try { sessionStorage.setItem('hostToken', token); } catch (err) { /* ignore */ }
-      setupInfo = await fetch('api/setup/status').then((x) => x.json()); showSetup();
+      setupInfo = await getSetup(); showSetup();
     });
   } else if (ss === 'music') {
     setupShell(`<h2>Where is your music?</h2>
@@ -603,7 +606,7 @@ async function renderSetup() {
       }
       const { status, data } = await host('setup', { music_path: $('smusic').value, navidrome_db: $('sdb').value, listenbrainz_token: $('stok').value });
       if (status !== 200 || !data.ok) { $('sm').textContent = (data.problems || [data.msg || 'That did not work.']).join(' '); return; }
-      setupInfo = await fetch('api/setup/status').then((x) => x.json()); ss = 'check'; renderSetup();
+      setupInfo = await getSetup(); ss = 'check'; renderSetup();
     });
   } else if (ss === 'check') {
     setupShell('<h2>A look at your library</h2><p>Reading it… a few seconds.</p>');
@@ -639,7 +642,7 @@ async function setupPoll() {
   $('sprog').innerHTML = `${running ? `<div class="bar"><i></i></div><p>${esc(data.expect || '')}</p>` : ''}<pre class="log">${esc((data.lines || []).join('\n'))}</pre>
     ${data.state === 'failed' ? '<div class="note">That did not work. The lines above say why.</div><p><button class="btn" id="sretry">Try again</button></p>' : ''}`;
   const log = $('sprog').querySelector('pre'); if (log) log.scrollTop = log.scrollHeight;
-  if (data.state === 'done') { setupInfo = await fetch('api/setup/status').then((x) => x.json()); ss = 'done'; return renderSetup(); }
+  if (data.state === 'done') { setupInfo = await getSetup(); ss = 'done'; return renderSetup(); }
   if (data.state === 'failed') { $('sretry').onclick = () => { ss = 'deck'; renderSetup(); }; return; }
   setTimeout(setupPoll, 2000);
 }

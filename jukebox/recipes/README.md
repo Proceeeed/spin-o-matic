@@ -19,7 +19,7 @@ Each `*.json` file here is one deck the 111 window can load. `tools/build_decks.
 | `allow_genre` | Genres the builder normally skips (Christmas, holiday) that this recipe wants |
 | `exclude_genre`, `exclude_artist` | Keep these out of the pool |
 | `years: [from, to]` | True first-release year range. Reissues are looked up on MusicBrainz, so this is slow the first time |
-| `max_per_artist` | An artist may have this many cards. Extra cards must clear 150,000 listens. Same-artist cards are kept at least 8 cards apart |
+| `max_per_artist` | An artist may have this many cards. Extra cards must be well known (see the README, "What decks leave out"). Same-artist cards are kept at least 8 cards apart |
 | `min_listens` | The A-side needs this many ListenBrainz listens. `0` = no floor |
 | `split_cards` | Songs by artists with only one song in the pool can share a card (two-artist split). Version 1: `true` allows it. Version 2: by default (`"auto"`) two-artist cards are used only when the deck would otherwise be short, `true` allows them freely, `false` never |
 | `main_max` | Cap on cards from the pool. The rest of the deck is filler |

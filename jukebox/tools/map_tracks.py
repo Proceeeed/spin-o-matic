@@ -39,7 +39,7 @@ def norm(s):
     return re.sub(r'\s+', ' ', s).strip()
 
 
-def load_library(db, live=False):
+def load_library(db):
     """The library's songs, indexed for finding a title's file. `db` is Navidrome's database; a configured server is asked instead."""
     return index(J.source(db).songs())
 
@@ -90,7 +90,7 @@ def main():
     opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], True) for a in sys.argv[1:] if a.startswith('--'))
     DECKS, OUT = opts.get('decks') or DECKS, opts.get('out') or OUT        # refresh_deck.py maps a staging copy first
     db = os.path.expanduser(opts.get('db') or config.navidrome_db())
-    by_title, by_artist, by_id = load_library(db, live=True)
+    by_title, by_artist, by_id = load_library(db)
     # Keep each song on the file it was mapped to before, as long as Navidrome still has it. Without this, adding another
     # version of a song to the library (a live cut, a remix, a remaster) could silently swap the recording behind a card
     # the next time a deck is built.
