@@ -457,6 +457,9 @@ async function showSettings(note) {
   const info = await getSetup();
   box.innerHTML = `<h2>Settings</h2>
     ${addressNote(info)}
+    <h3>Codes on the jukebox's number keys</h3>
+    <p><b>1 1 1</b>: choose a deck, and get to these settings<br><b>9 9 9</b>: skip the song that is playing<br><b>8 6</b>, then tap a title: take that song off the deck</p>
+    <p><small style="color:var(--dim)">Forgot them? Press and hold the Spin-O-Matic logo, then enter your host PIN.</small></p>
     <h3>ListenBrainz</h3>
     <p>A free token adds what the world listens to when songs are ranked. Sign in at listenbrainz.org, open Settings, and copy your user token.
       ${c.token_set ? '<b>A token is saved.</b> It is never shown again.' : 'No token is saved.'}</p>

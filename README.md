@@ -110,7 +110,7 @@ on a Mac or Windows has not been tried yet.
    A router can hand the computer a new one after a restart, so reserve its address in the router to keep bookmarks working.
 3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
-**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token, the full build
+**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token and about 8 without one, the full build
 of all the included decks 51 minutes, and measuring volume about 15 more. Volume is measured in the background: a deck is ready as soon as it is built, and the builder and the 111 window show how far the measuring has got. Smaller libraries are quicker, and without a token there is
 nothing to look up. You do this once; later builds reuse what was looked up.
 
@@ -163,7 +163,7 @@ database, the music server sign-in and whether to send plays to it, whose stars 
 the compose file, so the page shows them but cannot change them.
 
 ## Building your own decks
-Open `builder.html` on the jukebox, or press `111` and tap "Build or change decks". It asks for the host PIN, which setup asked you to choose
+Open `builder.html` on the jukebox, or press `111` and tap "Decks and settings". It asks for the host PIN, which setup asked you to choose
 (it is `"host_pin"` in `jukebox/personal/settings.json`; with no PIN the builder stays off). Pick where the songs come from (the whole
 library, playlists, starred or rated songs), narrow them down by years, genre or artist, choose how the best are picked, choose the size, look
 at a preview of the strips, then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread. If

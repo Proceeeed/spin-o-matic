@@ -190,7 +190,7 @@ class Host:
             if self.job['state'] == 'running': return 409, {'ok': False, 'msg': f"A build is already running ({self.job['id']})."}
             self._start(rid, False, None, quick=quick, allow_missing=True)      # a first look matters more than a few songs without a file
             self.job['expect'] = ('A few minutes: it looks up the most listened-to artists first. The other decks can be built later.' if quick else
-                                  'About five minutes on a library of 29,000 songs, less on a smaller one. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
+                                  'About ten minutes on a library of 29,000 songs, less on a smaller one. Without a ListenBrainz token the songs are ranked by your library\'s own plays, ratings and what you own. Add a token later and rebuild it to bring in what the world listens to.')
         return 200, {'ok': True, 'job': self.status()[1]}
 
     def finish_setup(self):
