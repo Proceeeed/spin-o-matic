@@ -112,7 +112,9 @@ nothing to look up. You do this once; later builds reuse what was looked up.
 16:9. The jukebox draws a fixed-size stage and scales it to fit, with dark bars where the screen is a different shape, and on a very wide
 screen the bars hold a set of lights. Portrait screens, phones and very small windows get a "turn the screen sideways" notice. The screen only
 sends picks: the music plays on the server (the computer running the jukebox), or on one device if you choose (below). If you run a firewall, allow port 8877 on your home network only.
-**There is no login on the jukebox page, so do not expose it to the internet.**
+**There is no login for picking songs, so do not expose the jukebox to the internet.** Anyone on your network can queue, skip and change
+the deck; removing songs and building decks need the host PIN. Requests made by other websites are refused. Reach the jukebox by its IP
+address or a home network name; if you use a domain of your own, add it to `JUKEBOX_HOSTS` (see `.env.example`).
 
 **Play on: Server or This device.** By default the music plays on the server, the computer that runs the jukebox. If it has no sound hardware (a container on a Mac or Windows, a NAS), or you'd rather hear it where you're tapping, open the 111 window and choose **This device**: that browser then plays the songs, levelled the same way. Only one device plays at a time, there is one queue for everyone, and if the playing device sleeps or disconnects the music pauses. It's convenience quality, not bit-perfect, because the browser resamples. Browsers only allow sound after a tap, and some (Safari on an iPad) pause it when the screen locks, so turn off auto-lock for a party.
 
@@ -131,7 +133,8 @@ python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
 - Tap a title to add it to the queue. Or use the keypad: press a letter to turn to that page, then a number to pick the song, such as C then 4
   for C4. Each strip holds two songs, and its letter and numbers are printed on its rail.
 - Host codes, typed on the number keys: `111` chooses a deck (and links to the deck builder), `999` skips the song, and `86` followed by a tap on
-  a title removes that song from the deck and loads another. After an 86 the screen asks whether to keep that song, or all of that artist's
+  a title removes that song from the deck and loads another. The first time a screen uses 86 it asks for the host PIN, and stays signed in
+  for up to 8 hours. After an 86 the screen asks whether to keep that song, or all of that artist's
   songs, off every deck from the next build on. Not answering means no. The Library tab of the builder lists what is blocked and lets it back in.
 
 ## What decks leave out
@@ -158,7 +161,8 @@ Open `builder.html` on the jukebox, or press `111` and tap "Build or change deck
 library, playlists, starred or rated songs), narrow them down by years, genre or artist, choose how the best are picked, choose the size, look
 at a preview of the strips, then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread. If
 the songs you ask for are too few, the builder asks what to do: add other playlists, fill with random or similar songs, or make a smaller deck.
-The page has no encryption of its own, so keep the jukebox on your home network.
+The page has no encryption of its own, so keep the jukebox on your home network. Choose a PIN of 6 or more characters if you can. Wrong
+guesses pause the sign-in for longer each time, up to an hour; restarting the jukebox clears the pause.
 
 ### Similar-artist matches
 When a deck runs short, it is topped up with "filler". Turn on **Improve filler with similar-artist matches** on the Settings page and filler

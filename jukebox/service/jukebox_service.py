@@ -8,12 +8,15 @@ One process, standard library only:
 
 Deck songs are resolved with data/tracks/<deck>.json, written by tools/map_tracks.py (Navidrome track id + file path).
 
-API (all JSON; no login by design, the iPad is the only screen):
+API (all JSON; picking songs needs no login). Requests are only taken from the jukebox's own pages (see Handler): another website
+open in someone's browser is refused.
   GET  /api/state            -> deck, queue, now playing, paused, party (random on)
   POST /api/select {code}    -> add a song by code, e.g. "B7"       -> {ok, msg, state}
   POST /api/skip             -> host skip (hidden 9-9-9)
   POST /api/pause            -> play/pause toggle (starts random play when idle)
-  POST /api/86 {code, deck, title} -> host: take a song off the deck and load a fresh one (hidden 8-6, then tap a title)
+  GET  /api/unlocked         -> may this screen use 86? (send the host token as X-Host-Token)
+  POST /api/86 {code, deck, title} -> host (token needed): take a song off the deck and load a fresh one (hidden 8-6, then tap a title)
+  POST /api/block {kind}     -> host (token needed): keep the song just 86'd, or its artist, off every deck
   POST /api/deck {id}        -> load a deck for everyone (hidden 1-1-1); queue and song playing carry on
 
 The deck builder (host only, see host_api.py): off until personal/settings.json has "host_pin".
@@ -46,14 +49,15 @@ Settings (environment or the repo's .env): MUSIC_PATH, JUKEBOX_PORT (8877), JUKE
 device such as pipewire/bluez_output.00_17_53_59_DB_CC.1; list them with `mpv --audio-device=help`),
 JUKEBOX_VOLUME (0-100, default 100), JUKEBOX_TARGET_LUFS (loudness every song is levelled toward, default -16; needs
 data/loudness.json from tools/measure_loudness.py; a song with no measurement plays unchanged), JUKEBOX_LEAD_IN_MS (silence before a song that starts after an idle spell, default
-2000; wakes Bluetooth speakers so the first notes are not clipped. 0 turns it off).
+2000; wakes Bluetooth speakers so the first notes are not clipped. 0 turns it off), JUKEBOX_HOSTS (extra names, separated by
+commas, that screens use to reach the jukebox, such as a domain of your own; IP addresses and home network names need none).
 """
-import hashlib, json, math, os, random, re, shutil, socket, subprocess, sys, threading, time, urllib.parse
+import hashlib, ipaddress, json, math, os, random, re, shutil, socket, subprocess, sys, threading, time, urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import host_api, blocklist, sidedb, sqlite3, write_back, similar, convert
+import host_api, config, blocklist, sidedb, sqlite3, write_back, similar, convert
 JUKE = os.path.abspath(os.path.join(HERE, '..'))
 REPO = os.path.abspath(os.path.join(JUKE, '..'))
 WEB = os.path.join(JUKE, 'prototype')
@@ -680,10 +684,69 @@ class Jukebox:
 JB = None
 HOST = None
 MAX_BODY = 1 << 20
+MAX_OPEN, MAX_PER_CLIENT = 128, 32        # connections at once: in all, and from one address
+IDLE_TIMEOUT, AUDIO_TIMEOUT = 20, 600     # seconds of silence before a connection is dropped; a paused song may wait longer
+EXTRA_HOSTS = {h.strip().lower() for h in CFG.get('JUKEBOX_HOSTS', '').split(',') if h.strip()}
+HOME_NAMES = ('.local', '.lan', '.home', '.home.arpa', '.internal', '.localdomain', '.fritz.box', '.ts.net')
+
+
+def known_host(header):
+    """Is this a name the jukebox is reached by at home? An outside website can point its own name at this computer to get round the
+    browser's protection, so a public name is refused unless it is listed in JUKEBOX_HOSTS."""
+    try: name = (urllib.parse.urlsplit('//' + header).hostname or '').rstrip('.')
+    except ValueError: return False
+    if not name: return not header                        # no Host line at all: not a browser
+    try: ipaddress.ip_address(name); return True
+    except ValueError: pass
+    return '.' not in name or name.endswith(HOME_NAMES) or name in EXTRA_HOSTS or name == socket.gethostname().lower()
+
+
+def own_page(origin, host):
+    """A browser says which page sent a request. No Origin means it is not another website (a script, a home automation)."""
+    if origin is None: return True
+    try: u = urllib.parse.urlsplit(origin)
+    except ValueError: return False
+    return bool(u.netloc) and (u.netloc.lower() == host.lower() or u.hostname in EXTRA_HOSTS)
+
+
+class Server(ThreadingHTTPServer):
+    """A limit on open connections, so one device cannot tie up the jukebox."""
+    daemon_threads = True
+
+    def __init__(self, *a):
+        self.open, self.open_lock = {}, threading.Lock()
+        super().__init__(*a)
+
+    def process_request(self, request, client_address):
+        ip = client_address[0]
+        with self.open_lock:
+            full = sum(self.open.values()) >= MAX_OPEN or self.open.get(ip, 0) >= MAX_PER_CLIENT
+            if not full: self.open[ip] = self.open.get(ip, 0) + 1
+        if full: return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try: super().process_request_thread(request, client_address)
+        finally:
+            ip = client_address[0]
+            with self.open_lock:
+                self.open[ip] -= 1
+                if not self.open[ip]: del self.open[ip]
 
 
 class Handler(SimpleHTTPRequestHandler):
+    timeout = IDLE_TIMEOUT
     def __init__(self, *a, **kw): super().__init__(*a, directory=WEB, **kw)
+    def parse_request(self):
+        if not super().parse_request(): return False
+        host = self.headers.get('Host', '')
+        if not known_host(host):
+            self.send_error(403, 'Unknown name for this jukebox', 'Use its IP address, or add the name to JUKEBOX_HOSTS in .env.')
+            return False
+        if self.command == 'POST' and not own_page(self.headers.get('Origin'), host):
+            self.send_error(403, 'Request from another website refused')
+            return False
+        return True
     def log_message(self, fmt, *args):
         if '/api/state' not in str(args[0] if args else ''): log(self.address_string(), fmt % args)
     def end_headers(self):
@@ -726,6 +789,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'private, max-age=3600')
         if code == 206: self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
         self.end_headers()
+        self.connection.settimeout(AUDIO_TIMEOUT)                  # a browser stops reading while it is paused
         try:
             with open(path, 'rb') as f:
                 f.seek(start); left = end - start + 1
@@ -733,12 +797,16 @@ class Handler(SimpleHTTPRequestHandler):
                     chunk = f.read(min(65536, left))
                     if not chunk: break
                     self.wfile.write(chunk); left -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError): pass            # the browser stopped asking: it seeked or moved on
+        except (BrokenPipeError, ConnectionResetError, TimeoutError): pass      # the browser stopped asking: it seeked or moved on
 
     def host_ok(self):
         if HOST.allowed(self.headers.get('X-Host-Token', '')): return True
         self.send_json({'ok': False, 'msg': 'Host sign-in needed.'}, 401)
         return False
+
+    def unlocked(self):
+        """Changing decks for good (86, block) is for the host. With no PIN set there is nothing to ask for."""
+        return not config.host_pin() or HOST.allowed(self.headers.get('X-Host-Token', ''))
 
     def do_GET(self):
         p = self.path.split('?')[0]
@@ -748,6 +816,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p == '/api/state':
             if JB: JB.seen(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('pid', [''])[0])
             return self.send_json(JB.state() if JB else {'setup': True})      # no music or decks yet: the page goes to the setup
+        if p == '/api/unlocked': return self.send_json({'ok': self.unlocked()})
         if p == '/api/setup/status': return self.send_json(HOST.setup_status()[1])
         if p == '/api/leveling': return self.send_json({'leveling': host_api.leveling()})      # how far the volume measuring is; nothing private
         if p.startswith('/api/host/'):
@@ -765,10 +834,15 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        n = int(self.headers.get('Content-Length') or 0)
+        bad = lambda: self.send_json({'ok': False, 'msg': 'Bad request'}, 400)
+        try: n = int(self.headers.get('Content-Length') or 0)
+        except ValueError: return bad()
+        if n < 0: return bad()                                    # read(-1) would take in data without end
         if n > MAX_BODY: return self.send_json({'ok': False, 'msg': 'Too large'}, 413)
         try: body = json.loads(self.rfile.read(n) or b'{}')
-        except ValueError: return self.send_json({'ok': False, 'msg': 'Bad request'}, 400)
+        except (ValueError, RecursionError): return bad()
+        except TimeoutError: self.close_connection = True; return
+        if not isinstance(body, dict): return bad()
         p = self.path.split('?')[0]
         if p == '/api/setup/pin': code, obj = HOST.setup_pin(body.get('pin', '')); return self.send_json(obj, code)
         if p.startswith('/api/host/'):
@@ -796,6 +870,8 @@ class Handler(SimpleHTTPRequestHandler):
             else: return self.send_error(404)
             return self.send_json(obj, code)
         if JB is None: return self.send_json({'ok': False, 'msg': 'The jukebox is not set up yet.'}, 503)
+        if p in ('/api/86', '/api/block') and not self.unlocked():
+            return self.send_json({'ok': False, 'msg': 'Host sign-in needed.'}, 401)
         if p == '/api/select': ok, msg = JB.select(str(body.get('code', '')).upper())
         elif p == '/api/skip': ok, msg = JB.skip()
         elif p == '/api/pause': ok, msg = JB.toggle_pause()
@@ -828,8 +904,7 @@ def main():
         threading.Thread(target=improver, daemon=True).start()
     convert.clear(STREAM)
     if JB: host_api.start_leveling()            # finish any volume measuring a restart interrupted
-    srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
-    srv.daemon_threads = True
+    srv = Server(('0.0.0.0', PORT), Handler)
     log(f'jukebox on http://0.0.0.0:{PORT}  music={MUSIC}')
     try: srv.serve_forever()
     except KeyboardInterrupt: pass

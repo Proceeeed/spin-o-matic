@@ -69,6 +69,18 @@
       </div>
     </div>
   </div>
+  <div class="admin" id="pinAsk" hidden>
+    <div class="admin-card" role="dialog" aria-labelledby="pinTitle">
+      <div class="admin-in">
+        <div class="admin-head"><h2 id="pinTitle">HOST PIN</h2><button class="admin-x" id="pinClose" type="button" aria-label="Close">&times;</button></div>
+        <form class="pin-form" id="pinForm">
+          <input id="pinBox" type="password" inputmode="numeric" autocomplete="off" aria-label="Host PIN">
+          <button class="admin-btn go" type="submit">OK</button>
+        </form>
+        <p class="admin-note" id="pinMsg" role="status"></p>
+      </div>
+    </div>
+  </div>
   <div class="vignette" aria-hidden="true"></div>
   <button id="eighty" hidden>86: tap a title to take it off this deck<small>Tap here to cancel</small></button>
   <div id="blockAsk" hidden>

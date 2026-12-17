@@ -5,7 +5,8 @@ separate processes (tools/builder_api.py, tools/build_decks.py, tools/refresh_de
 and a failure in the builder never touches the music.
 
 The builder is for the host, not the guests. It stays OFF until personal/settings.json has {"host_pin": "..."}. Logging in gives a token
-that lasts 8 hours (kept in memory: a restart logs everyone out). After 5 wrong PINs the login pauses for a minute.
+that lasts 8 hours (kept in memory: a restart logs everyone out). After 5 wrong PINs the login pauses for a minute, and each
+further 5 doubles the pause, up to an hour; signing in (or restarting the jukebox) starts over.
 There is no encryption on a home network's plain http: keep the jukebox off the internet.
 """
 import hmac, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
@@ -17,7 +18,7 @@ sys.path.insert(0, TOOLS)
 import config
 import measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb
 
-TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS = 8 * 3600, 5, 60
+TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS, LOCK_MOST = 8 * 3600, 5, 60, 3600
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
 DECKS, TRACKS = os.path.join(JUKE, 'data', 'decks'), os.path.join(JUKE, 'data', 'tracks')
 ENV_FILE = config.env_file()
@@ -97,7 +98,7 @@ class Host:
     def __init__(self, current_deck, reload_index):
         self.current_deck, self.reload_index = current_deck, reload_index        # callbacks into the jukebox
         self.lock = threading.Lock()
-        self.tokens, self.fails, self.locked_until = {}, [], 0.0
+        self.tokens, self.fails, self.locked_until, self.rounds = {}, 0, 0.0, 0
         self.job = {'state': 'idle', 'lines': []}
         self.improve_wake = threading.Event()          # something changed that the similar-artist round should look at
 
@@ -107,12 +108,16 @@ class Host:
         if not pin_set: return 403, {'ok': False, 'msg': 'The deck builder is off. Set "host_pin" in personal/settings.json to turn it on.'}
         now = time.time()
         with self.lock:
-            if now < self.locked_until: return 429, {'ok': False, 'msg': f'Too many wrong PINs. Try again in {int(self.locked_until - now) + 1} seconds.'}
+            if now < self.locked_until:
+                wait = int(self.locked_until - now) + 1
+                return 429, {'ok': False, 'msg': 'Too many wrong PINs. Try again in ' + (f'{wait} seconds.' if wait <= 120 else f'{-(-wait // 60)} minutes.')}
             if not hmac.compare_digest(str(pin).encode(), pin_set.encode()):
-                self.fails = [t for t in self.fails if now - t < 600] + [now]
-                if len(self.fails) >= MAX_TRIES: self.locked_until, self.fails = now + LOCK_SECONDS, []
+                self.fails += 1                              # not forgotten with time, or slow guessing would never pause
+                if self.fails >= MAX_TRIES:
+                    self.locked_until, self.fails = now + min(LOCK_SECONDS * 2 ** self.rounds, LOCK_MOST), 0
+                    self.rounds = min(self.rounds + 1, 10)
                 return 403, {'ok': False, 'msg': 'Wrong PIN.'}
-            self.fails = []
+            self.fails = self.rounds = 0
             self.tokens = {t: e for t, e in self.tokens.items() if e > now}
             token = secrets.token_urlsafe(24)
             self.tokens[token] = now + TOKEN_LIFE

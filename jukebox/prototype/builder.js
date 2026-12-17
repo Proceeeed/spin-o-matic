@@ -488,7 +488,7 @@ async function showSettings(note) {
     <p class="msg" id="mXmas" role="status"></p>
     <h3>Host PIN</h3>
     ${field('stPinNow', 'Present PIN', 'password', '', 'inputmode="numeric"')}
-    ${field('stPinNew', 'New PIN', 'password', '', 'inputmode="numeric"')}
+    ${field('stPinNew', 'New PIN', 'password', '', 'inputmode="numeric" placeholder="6 or more is safest"')}
     <p><button class="btn" data-st="pin">Change the PIN</button></p>
     <p class="msg" id="mPin" role="status"></p>`;
   if (note) $(note[0]).textContent = note[1];
@@ -575,7 +575,7 @@ async function renderSetup() {
   const i = setupInfo || {};
   if (ss === 'pin') {
     setupShell(`<h2>Choose a host PIN</h2><p>The PIN keeps guests out of this page. Anyone on your network can reach it until you set one, so do this first.</p>
-      <form id="sf"><input id="spin" type="password" autocomplete="off" placeholder="PIN (at least 4 characters)" style="min-width:260px"> <button class="btn go" type="submit">Set the PIN</button></form><p class="msg" id="sm"></p>`);
+      <form id="sf"><input id="spin" type="password" autocomplete="off" placeholder="PIN (6 or more is safest, at least 4)" style="min-width:260px"> <button class="btn go" type="submit">Set the PIN</button></form><p class="msg" id="sm"></p>`);
     $('sf').addEventListener('submit', async (e) => {
       e.preventDefault();
       const r = await fetch('api/setup/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('spin').value }) }).then((x) => x.json()).catch(() => ({ ok: false, msg: 'The jukebox is not answering.' }));

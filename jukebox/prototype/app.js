@@ -342,7 +342,7 @@ $('numbers').addEventListener('click', (e) => {
     lastCodeAt = now;
     if (codeBuf === '999') { codeBuf = ''; hostSkip(); return; }
     if (codeBuf === '111') { codeBuf = ''; openAdmin(); return; }
-    if (codeBuf.endsWith('86')) { codeBuf = ''; set86(!eightySix); return; }
+    if (codeBuf.endsWith('86')) { codeBuf = ''; if (eightySix) set86(false); else arm86(); return; }
     pickTimer = setTimeout(() => toast('Pick a letter first'), 1500); return;      // wait: it may be the start of a host code
   }
   codeBuf = '';
@@ -489,6 +489,30 @@ function hostSkip() {
 /* 86 (diner slang for "take it off"): after 8, 6 the next title tapped leaves the deck and a fresh one takes its place,
    chosen by the deck's own rules (tools/eighty_six.py, run by the service). Tap the banner, or 8, 6 again, to cancel. */
 let eightySix = false, eightyTimer;
+/* 86 and blocking change decks for good, so they need the host PIN. The sign-in is kept for this screen only, apart from the deck
+   builder's, and lasts until the page is closed or 8 hours. */
+let hostToken = ''; try { hostToken = sessionStorage.getItem('eightyToken') || ''; } catch (e) { /* not remembered */ }
+const asHost = (path, body) => fetch('api/' + path, body === undefined ? { headers: { 'X-Host-Token': hostToken } }
+  : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Host-Token': hostToken }, body: JSON.stringify(body) })
+  .then((r) => (r.status === 401 ? { ok: false, needPin: true } : r.ok ? r.json() : Promise.reject(new Error(path))));
+function askPin() { $('pinForm').reset(); $('pinMsg').textContent = ''; $('pinAsk').hidden = false; $('pinBox').focus(); }
+function closePin() { $('pinAsk').hidden = true; $('pinBox').blur(); }
+function arm86() {
+  if (PREVIEW) return;
+  asHost('unlocked').then((r) => (r.ok ? set86(true) : askPin())).catch(() => toast('The jukebox is not answering'));
+}
+$('pinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  fetch('api/host/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: $('pinBox').value }) })
+    .then((r) => r.json()).then((r) => {
+      if (!r.token) { $('pinMsg').textContent = r.msg || 'That did not work.'; $('pinBox').value = ''; return; }
+      hostToken = r.token; try { sessionStorage.setItem('eightyToken', hostToken); } catch (err) { /* asked again next time */ }
+      closePin(); set86(true);
+    }).catch(() => { $('pinMsg').textContent = 'The jukebox is not answering.'; });
+});
+$('pinClose').addEventListener('click', closePin);
+$('pinAsk').addEventListener('click', (e) => { if (e.target === $('pinAsk')) closePin(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closePin(); });
 function set86(on) {
   eightySix = on; clearTimeout(eightyTimer); setPending(null);
   $('eighty').hidden = !on;
@@ -501,7 +525,10 @@ function remove86(code) {
   set86(false);
   if (!song) { toast('No such selection'); return; }
   toast(`86: ${song.title} - finding another...`, 20000);
-  api('86', { code, deck: deckId, title: song.title }).then((r) => { toast(r.msg, 4000); applyState(r.state); if (r.ok) askBlock(song); }).catch(() => toast('The jukebox is not answering'));
+  asHost('86', { code, deck: deckId, title: song.title }).then((r) => {
+    if (r.needPin) { $('toast').classList.remove('show'); askPin(); return; }                     // the sign-in ran out (a restart): sign in and tap again
+    toast(r.msg, 4000); applyState(r.state); if (r.ok) askBlock(song);
+  }).catch(() => toast('The jukebox is not answering'));
 }
 /* After an 86, offer to keep the song or its artist off every deck from the next build on. Closes itself after 15 s: not answering means no. */
 let blockTimer;
@@ -513,7 +540,7 @@ function askBlock(song) {
 $('blockAsk').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   $('blockAsk').hidden = true; clearTimeout(blockTimer);
-  if (b.dataset.kind) api('block', { kind: b.dataset.kind }).then((r) => toast(r.msg, 4000)).catch(() => toast('The jukebox is not answering'));
+  if (b.dataset.kind) asHost('block', { kind: b.dataset.kind }).then((r) => toast(r.needPin ? 'Not blocked: the host sign-in ran out' : r.msg, 4000)).catch(() => toast('The jukebox is not answering'));
 });
 $('eighty').addEventListener('click', () => set86(false));
 

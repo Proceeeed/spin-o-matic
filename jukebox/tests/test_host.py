@@ -22,6 +22,15 @@ class Login(unittest.TestCase):
         self.assertEqual(self.h.login('0000')[0], 403)
         code, out = self.h.login('4321')                         # even the right PIN waits while paused
         self.assertEqual(code, 429); self.assertNotIn('token', out)
+    def test_each_further_round_of_wrong_pins_pauses_longer_up_to_an_hour(self):
+        waits = []
+        for _ in range(9):
+            for _ in range(5): self.h.login('0000')
+            waits.append(round(self.h.locked_until - time.time())); self.h.locked_until = 0
+        self.assertEqual(waits, [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600])
+        self.assertEqual(self.h.login('4321')[0], 200)                  # signing in starts over
+        for _ in range(5): self.h.login('0000')
+        self.assertEqual(round(self.h.locked_until - time.time()), 60)
     def test_a_token_runs_out(self):
         token = self.h.login('4321')[1]['token']
         self.h.tokens[token] = time.time() - 1
