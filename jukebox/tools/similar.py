@@ -2,7 +2,7 @@
 """Who else do an artist's listeners play? ListenBrainz's similar-artists lists, kept in Spin-O-Matic's own database and refreshed
 monthly. Nothing is looked up unless the host turned on "similar-artist matches"; only public MusicBrainz artist ids are sent.
 
-Run directly to fetch what the installed decks need: python3 -I tools/similar.py [library]"""
+Run directly to fetch what the installed decks need: python3 -I tools/similar.py"""
 import collections, fcntl, json, os, sys, time, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -97,7 +97,7 @@ def main():
     with open(sidedb.PATH + '.similar.lock', 'w') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: return                                     # another run is at it
-        T, _ = J.load_library(next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB))
+        T, _ = J.load_library(J.NAVIDROME_DB)
         update(wanted(T, deck_song_ids(juke)))
 
 

@@ -1,4 +1,4 @@
-"""Build every deck recipe in recipes/*.json into data/decks/<id>.json, plus data/decks/index.json.
+"""Build one deck recipe into data/decks/<id>.json, or preview a recipe.
 
 A deck is 240 cards (48 letters x 5: A-Z without I and O, then AA-ZZ), each card = an A-side and a B-side. The songs come from Navidrome's library. Cards are ranked by POPULARITY (ListenBrainz
 plays by everyone, found by MusicBrainz id: see jukelib.popularity); no playlist boosts or excludes a song.
@@ -16,12 +16,11 @@ A recipe is a small JSON file (see recipes/README.md):
   main_max                      cap on cards taken from the pool (the rest is filler)
   split_cards                   let songs by artists with only one song share a card (two-artist split)
 
-Run from jukebox/:
-  python3 -I tools/build_decks.py [--only=id] [--report] [--lookup]        (songs come from Navidrome)
---out=DIR writes the decks somewhere else (refresh_deck.py builds into a staging folder first).
---report prints the picks without writing.  --lookup fetches popularity for pool artists not cached yet (needs the token).
---quick builds only the first deck, from a quick look-up of the 300 artists with the most songs (minutes, not an hour): a first look
-while the full run is still to come.  Run check_library.py first to see whether the library can fill the decks.
+The service runs this, directly or through refresh_deck.py:
+  --only=ID [--out=DIR] [--lookup | --quick] [library]     build one deck
+  --preview=FILE [library]                                 try a recipe file: JSON on stdout, nothing written
+--lookup fetches popularity for pool artists not cached yet (needs the token). --quick looks up only the 300 artists with the
+most songs (minutes, not an hour), for a first deck.
 """
 import sys, os, re, math, json, collections, hashlib, random
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +34,7 @@ import recipe as R
 ROOT = os.path.join(HERE, '..')
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 QUICK = '--quick' in sys.argv
-REPORT, LOOKUP = '--report' in sys.argv, '--lookup' in sys.argv or QUICK
+LOOKUP = '--lookup' in sys.argv or QUICK
 ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), None)
 PREVIEW = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--preview=')), None)   # a recipe file to try: nothing is written
 OUT_DIR = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--out=')), os.path.join(ROOT, 'data', 'decks'))
@@ -669,31 +668,17 @@ def main():
         LOOKUP = False
     load(args[0] if args else J.NAVIDROME_DB)
     if LOOKUP: J.lookup_popularity(list(T.values()), 300 if QUICK else None); _best.clear()
-    recipes, trouble = [], []
-    for rid, f in J.config.recipes().items():
-        r, problems, notes = R.load(f)
-        if ONLY and ONLY not in (rid, r.get('id')): continue             # only the recipe asked for is checked and built
-        for n in notes: print('note:', n)
-        trouble += problems
-        recipes.append(r)
-    if trouble: sys.exit('These recipes cannot be built:\n  ' + '\n  '.join(trouble))
-    recipes.sort(key=lambda r: r.get('order', 99))
-    index = []
-    if QUICK: recipes = recipes[:1]
-    for r in recipes:
-        if ONLY and r['id'] != ONLY: continue
-        recs = build(r)
-        if len(recs) != r['cards'] and not (r['short'] == 'round' and len(recs) % 10 == 0 and len(recs) >= 20):
-            sys.exit(f"{r['id']}: only {len(recs)} cards of the {r['cards']} a deck needs. The library is too small or too thin for it: "
-                     "run  python3 -I jukebox/tools/check_library.py  to see what is missing.")
-        index.append({'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'order': r.get('order', 99)})
-        if not REPORT:
-            put_json(os.path.join(OUT_DIR, r['id'] + '.json'),
-                     {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, ensure_ascii=False, indent=1)
-    if not REPORT and not ONLY:
-        if QUICK: print('\nA first deck only. Run the full build (build_decks.py --lookup) for the rest.')
-        put_json(os.path.join(OUT_DIR, 'index.json'), {'default': recipes[0]['id'], 'decks': index}, indent=1)
-        print('\nwrote', len(index), 'decks and decks/index.json')
+    path = J.config.recipes().get(ONLY)
+    if not path: sys.exit(f'no recipe: {ONLY}')
+    r, problems, notes = R.load(path)
+    for n in notes: print('note:', n)
+    if problems: sys.exit('This recipe cannot be built:\n  ' + '\n  '.join(problems))
+    recs = build(r)
+    if len(recs) != r['cards'] and not (r['short'] == 'round' and len(recs) % 10 == 0 and len(recs) >= 20):
+        sys.exit(f"{r['id']}: only {len(recs)} cards of the {r['cards']} a deck needs. The library is too small or too thin for it: "
+                 "the Library tab of the deck builder shows what is missing.")
+    put_json(os.path.join(OUT_DIR, r['id'] + '.json'),
+             {'id': r['id'], 'name': r['name'], 'blurb': r.get('blurb', ''), 'letters': LETTERS[:len(recs) // 5], 'records': recs, **EXTRA}, ensure_ascii=False, indent=1)
 
 
 if __name__ == '__main__':

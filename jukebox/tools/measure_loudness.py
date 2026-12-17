@@ -1,9 +1,7 @@
 #!/usr/bin/env python3 -I
 """Measure the loudness of every song the decks use, so the playback service can level them.
 
-Run (needs ffmpeg) after tools/map_tracks.py:
-
-  python3 -I tools/measure_loudness.py [--jobs=4] [--limit=N]
+The service runs this in the background after a deck is built (needs ffmpeg): measure_loudness.py [--jobs=4]
 
 For each file in data/tracks/*.json it runs ffmpeg's EBU R128 meter and stores the integrated loudness (LUFS) and the
 true peak (dBFS) in data/loudness.json, keyed by the path relative to MUSIC_PATH. Files already measured (same size) are
@@ -82,7 +80,7 @@ def mapped():
 
 def main():
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
-    jobs, limit, root = int(opts.get('jobs', 4)), int(opts.get('limit', 0)), music_path()
+    jobs, root = int(opts.get('jobs', 4)), music_path()
     lock = only_one()
     for _ in range(5):                          # someone asking "how far is it?" holds the lock for an instant
         if lock: break
@@ -102,7 +100,6 @@ def main():
             paths = [p for p in paths if p not in gone]
             todo = [p for p in paths if p not in done or done[p].get('size') != os.path.getsize(os.path.join(root, p))]
             print(f'{len(paths)} songs, {len(paths) - len(todo)} already measured, measuring {len(todo)} with {jobs} jobs', flush=True)
-            if limit: todo = todo[:limit]
             if not todo: continue
             save(STATUS, {'done': 0, 'total': len(todo)})
             t0, n = time.time(), 0

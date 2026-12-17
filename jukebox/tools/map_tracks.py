@@ -1,10 +1,9 @@
 #!/usr/bin/env python3 -I
 """Map every deck song to a Navidrome track (id + file path).
 
-Run after Navidrome has scanned the library (and again after a deck rebuild):
+refresh_deck.py runs this on the decks it has just built:
 
-  python3 -I tools/map_tracks.py [--db ~/HomeAssistant/navidrome/data/navidrome.db] [--only=deck-id] [--report]
-                                 [--decks=DIR] [--out=DIR] [--prior=DIR]    (default: the live deck and track folders)
+  python3 -I tools/map_tracks.py --only=deck-id --decks=DIR --out=DIR --prior=DIR
 
 Reads Navidrome's SQLite database read-only,
 matches each deck side on normalised artist + title, breaks ties with the format line
@@ -89,7 +88,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], True) for a in sys.argv[1:] if a.startswith('--'))
     DECKS, OUT = opts.get('decks') or DECKS, opts.get('out') or OUT        # refresh_deck.py maps a staging copy first
-    db = os.path.expanduser(opts.get('db') or config.navidrome_db())
+    db = os.path.expanduser(config.navidrome_db())
     by_title, by_artist, by_id = load_library(db)
     # Keep each song on the file it was mapped to before, as long as Navidrome still has it. Without this, adding another
     # version of a song to the library (a live cut, a remix, a remaster) could silently swap the recording behind a card
@@ -139,9 +138,8 @@ def main():
             json.dump({'deck': d['id'], 'stamp': hashlib.sha1(raw).hexdigest(), 'tracks': tracks, 'missing': missing}, out, ensure_ascii=False, indent=1)
         os.replace(dest + '.tmp', dest)
         print(f"{d['id']:26s} {len(tracks):3d}/{len(tracks) + len(missing):3d} mapped  {how}")
-        if opts.get('report'):
-            for code, name in missing.items():
-                print(f'    missing {code}: {name}')
+        for code, name in missing.items():
+            print(f'    missing {code}: {name}')
     print(f'total {hit}/{total}')
 
 

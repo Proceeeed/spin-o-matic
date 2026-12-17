@@ -110,8 +110,8 @@ on a Mac or Windows has not been tried yet.
    A router can hand the computer a new one after a restart, so reserve its address in the router to keep bookmarks working.
 3. Build more decks. The Decks tab lists the included ones as "not built yet", each with a Build button, and the New deck tab makes your own.
 
-**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token and about 8 without one, the full build
-of all the included decks 51 minutes, and measuring volume about 15 more. Volume is measured in the background: a deck is ready as soon as it is built, and the builder and the 111 window show how far the measuring has got. Smaller libraries are quicker, and without a token there is
+**How long it takes.** For example, on a library of 29,000 songs a first deck took about 5 minutes with a ListenBrainz token and about 8 without one,
+and measuring the volume of all the included decks about 15 more. Volume is measured in the background: a deck is ready as soon as it is built, and the builder and the 111 window show how far the measuring has got. Smaller libraries are quicker, and without a token there is
 nothing to look up. You do this once; later builds reuse what was looked up.
 
 **The screen.** Any screen with a web browser works: a tablet, laptop, monitor or TV. It is for landscape screens, from 4:3 (an iPad) to
@@ -123,17 +123,6 @@ the deck; removing songs and building decks need the host PIN. Requests made by 
 address or a home network name; if you use a domain of your own, add it to `JUKEBOX_HOSTS` (see `.env.example`).
 
 **Play on: Server or This device.** By default the music plays on the server, the computer that runs the jukebox. If it has no sound hardware (a container on a Mac or Windows, a NAS), or you'd rather hear it where you're tapping, open the 111 window and choose **This device**: that browser then plays the songs, levelled the same way. Only one device plays at a time, there is one queue for everyone, and if the playing device sleeps or disconnects the music pauses. It's convenience quality, not bit-perfect, because the browser resamples. Browsers only allow sound after a tap, and some (Safari on an iPad) pause it when the screen locks, so turn off auto-lock for a party.
-
-### Without the browser setup
-Everything the setup page does can be done in a terminal. Copy `.env.example` to `.env`, fill it in (only `MUSIC_PATH`, the folder Navidrome
-reads, and `NAVIDROME_DB`, the path to its `navidrome.db`, are needed), then:
-```
-python3 -I jukebox/tools/check_library.py              # 1. can your library fill the decks? (a few seconds, no network)
-python3 -I jukebox/tools/build_decks.py --quick        # 2. optional: one first deck in minutes, to see it working
-python3 -I jukebox/tools/build_decks.py --lookup       # 3. build all the decks (the slow step with a token: it looks up every song)
-python3 -I jukebox/tools/map_tracks.py                 # 4. match each song to its file
-python3 -I jukebox/tools/measure_loudness.py           # 5. even out the volume
-```
 
 ## Using it
 - Tap a title to add it to the queue. Or use the keypad: press a letter to turn to that page, then a number to pick the song, such as C then 4
@@ -180,7 +169,7 @@ matched. For artists whose songs have no genre, the Library tab suggests one; no
 ## The included decks
 Two decks come with it: Something for Everyone and Holiday and Cheer. Each is a short recipe in `jukebox/recipes/`. Put your own in
 `jukebox/personal/recipes/`; see [the recipe notes](jukebox/recipes/README.md) and `jukebox/tools/config.py` for the personal settings.
-To rebuild a deck: the Rebuild button on the Decks tab, or `python3 -I jukebox/tools/refresh_deck.py <deck-id> --lookup`.
+To rebuild a deck, use the Rebuild button on the Decks tab.
 
 The Decks tab also lists **examples to start from**, such as "A decade". An example is never built by itself. "Start from this" opens the
 new-deck steps with the example filled in, and you change what you like and name it.

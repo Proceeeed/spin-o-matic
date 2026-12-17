@@ -1,20 +1,18 @@
 #!/usr/bin/env python3 -I
-"""Rebuild decks and make them playable, in one safe step.
+"""Rebuild decks and make them playable, in one safe step. The service runs this for the deck builder's Build and Rebuild buttons.
 
-  python3 -I tools/refresh_deck.py <deck-id> [<deck-id> ...] | --all   [--db=PATH] [--lookup] [--allow-missing]
+  python3 -I tools/refresh_deck.py <deck-id> [<deck-id> ...] [--lookup | --quick] [--allow-missing]
 
 For each deck: build it from its recipe into a staging folder, map every song to a Navidrome file (tools/map_tracks.py),
 check that nothing is unmapped, and only then install the pair (track map first, deck second) with atomic renames. The playback service
-notices the new files by itself and starts using them; the song playing and the queue carry on. Finally it measures the
-loudness of any song it has not measured yet.
+notices the new files by itself and starts using them; the song playing and the queue carry on. The service then measures
+the loudness of new songs in the background.
 
 Nothing in the live folders changes until the staged deck and its map are complete, so a failed build leaves the old deck working.
 
   --quick          a first look: look up only the 300 artists with the most songs (minutes, not an hour); see build_decks.py --quick
   --lookup         fetch popularity for artists not cached yet (needs LISTENBRAINZ_TOKEN)
   --allow-missing  install even when some songs cannot be mapped (those codes will say "No such selection")
-  --db=PATH        Navidrome's navidrome.db (default: the one next to this repository)
-  --target=DIR     the jukebox folder to install into (default: this one); used for testing a copy
 Standard library only.
 """
 import json, os, shutil, subprocess, sys, tempfile
@@ -24,7 +22,7 @@ sys.path.insert(0, HERE)
 import config, sources
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], True) for a in sys.argv[1:] if a.startswith('--'))
-JUKE = os.path.abspath(opts.get('target') or os.path.join(HERE, '..'))
+JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 DECKS, TRACKS = os.path.join(JUKE, 'data', 'decks'), os.path.join(JUKE, 'data', 'tracks')
 
@@ -58,9 +56,9 @@ def list_decks(ids):
 
 
 def main():
-    ids = sorted(config.recipes(JUKE)) if opts.get('all') else args
+    ids = args
     if not ids: sys.exit(__doc__)
-    lib = opts.get('db') or config.navidrome_db()
+    lib = config.navidrome_db()
     if not sources.available(lib): sys.exit(f'library not found: {lib}, and no music server set up')
     stage = tempfile.mkdtemp(prefix='stage-', dir=os.path.join(JUKE, 'data') if os.path.isdir(os.path.join(JUKE, 'data')) else None)
     sd, st = os.path.join(stage, 'decks'), os.path.join(stage, 'tracks')
@@ -69,7 +67,7 @@ def main():
             print(f'== {i}', flush=True)
             if i not in config.recipes(JUKE): sys.exit(f'no recipe: {i}')
             run(sys.executable, '-I', os.path.join(TOOLS, 'build_decks.py'), lib, f'--only={i}', f'--out={sd}', *(['--quick'] if opts.get('quick') else ['--lookup'] if opts.get('lookup') else []))
-            run(sys.executable, '-I', os.path.join(TOOLS, 'map_tracks.py'), f'--decks={sd}', f'--out={st}', f'--only={i}', f'--prior={os.path.join(JUKE, "data", "tracks")}', '--report', *([f"--db={opts['db']}"] if opts.get('db') else []))
+            run(sys.executable, '-I', os.path.join(TOOLS, 'map_tracks.py'), f'--decks={sd}', f'--out={st}', f'--only={i}', f'--prior={os.path.join(JUKE, "data", "tracks")}')
             m = json.load(open(os.path.join(st, i + '.json')))
             if m['missing'] and not opts.get('allow-missing'):
                 sys.exit(f"{i}: {len(m['missing'])} songs could not be mapped to files in Navidrome; nothing was installed. "
@@ -81,10 +79,7 @@ def main():
         list_decks(ids)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    if opts.get('no-leveling'):                          # the caller levels the volume in the background instead
-        print('done. The deck is ready; the volume is evened out in the background.'); return
-    run(sys.executable, '-I', os.path.join(TOOLS, 'measure_loudness.py'))
-    print('done. The playback service picks the new decks up by itself.')
+    print('done. The deck is ready; the volume is evened out in the background.')
 
 
 if __name__ == '__main__':

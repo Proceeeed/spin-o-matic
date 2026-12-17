@@ -110,7 +110,7 @@ def undo(juke, swap_id, db, path=None):
 
 
 def main():
-    db = next((a for a in sys.argv[1:] if not a.startswith('--')), J.NAVIDROME_DB)
+    db = J.NAVIDROME_DB
     which = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--undo=')), None)
     if which: out = undo(JUKE, int(which), db) if which.isdigit() else {'ok': False, 'msg': 'There is nothing to undo there.'}
     else:

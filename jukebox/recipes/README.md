@@ -27,12 +27,8 @@ Each `*.json` file here is one deck the 111 window can load. `tools/build_decks.
 
 A recipe whose pool is short is topped up with filler, so every deck has 240 cards.
 
-Add a deck: copy a recipe, change the fields, then run from `jukebox/`:
-
-    python3 -I tools/build_decks.py --lookup
-
-`--only=<id>` builds one recipe, `--report` prints the picks without writing, `--lookup` fetches popularity for artists
-the cache has not seen (needs `LISTENBRAINZ_TOKEN` in `.env`).
+Add a deck with the New deck tab of the deck builder. A recipe file you put in `../personal/recipes/` shows on the Decks tab with a
+Build button.
 
 ## Version 2 recipes (sources, ranking, size)
 

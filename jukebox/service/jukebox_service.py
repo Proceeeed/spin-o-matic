@@ -239,8 +239,7 @@ class DevicePlayer:
 class Jukebox:
     def __init__(self):
         self.lock = threading.RLock()
-        try: self.index = json.load(open(os.path.join(DECKS, 'index.json')))
-        except FileNotFoundError: sys.exit('no decks yet: run tools/build_decks.py --lookup, then tools/map_tracks.py')
+        self.index = json.load(open(os.path.join(DECKS, 'index.json')))
         self.deck_id = self.index['default']
         self.queue, self.now, self.paused, self.party = [], None, False, False
         self.preload = None                               # the song waiting in mpv behind the current one

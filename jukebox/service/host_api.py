@@ -217,7 +217,7 @@ class Host:
 
     # ---- the library's health and the account ---------------------------------------------------------------------------
     def health(self):
-        out, err = run_tool([os.path.join(TOOLS, 'check_library.py'), '--json'], timeout=300)
+        out, err = run_tool([os.path.join(TOOLS, 'check_library.py')], timeout=300)
         return (200, out) if out else (500, {'ok': False, 'problems': ['Could not read the library.', err]})
 
     def blocked(self):
@@ -452,7 +452,7 @@ class Host:
 
     def _start(self, rid, lookup, recipe_file, quick=False, allow_missing=False):
         """Start refresh_deck.py in the background. The caller holds the lock."""
-        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid, '--no-leveling'] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
+        cmd = [sys.executable, '-I', os.path.join(TOOLS, 'refresh_deck.py'), rid] + (['--quick'] if quick else ['--lookup'] if lookup else []) + (['--allow-missing'] if allow_missing else [])
         proc = subprocess.Popen(cmd, cwd=JUKE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.job = {'state': 'running', 'id': rid, 'started': time.time(), 'lines': [], 'lookup': bool(lookup), 'recipe_file': recipe_file,
                     'expect': ('Looking up new artists can take up to an hour on a big library; only artists not seen before are looked up.' if lookup

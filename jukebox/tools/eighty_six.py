@@ -1,7 +1,7 @@
 #!/usr/bin/env python3 -I
 """86 one song: take it off a deck and put a fresh one in its place, picked by the deck's own recipe.
 
-    python3 -I tools/eighty_six.py <deck-id> <code> [--title=TITLE] [--db=PATH] [--target=DIR]
+    python3 -I tools/eighty_six.py <deck-id> <code> [--title=TITLE]
 
 The next best song by the same artist takes the slot, so the other side of the strip stays. If that artist has no other
 song that fits, the whole strip is replaced by a new artist. The removed song goes in data/86.json and stays out of this
@@ -175,9 +175,8 @@ def eighty_six(juke, deck_id, code, expect, db):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     opts = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
-    juke = os.path.abspath(opts.get('target') or os.path.join(HERE, '..'))
-    db = opts.get('db') or J.NAVIDROME_DB
-    print(json.dumps(eighty_six(juke, args[0], args[1].upper(), opts.get('title'), db)))
+    juke = os.path.abspath(os.path.join(HERE, '..'))
+    print(json.dumps(eighty_six(juke, args[0], args[1].upper(), opts.get('title'), J.NAVIDROME_DB)))
 
 
 if __name__ == '__main__':
