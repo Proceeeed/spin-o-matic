@@ -33,7 +33,7 @@ jobs:
           curl -fs http://127.0.0.1:8877/api/state | grep -q '"setup": *true'
           docker run --rm --entrypoint sh spin-o-matic:check -c 'mpv --version >/dev/null && ffmpeg -version >/dev/null'
           docker logs check; docker rm -f check
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
