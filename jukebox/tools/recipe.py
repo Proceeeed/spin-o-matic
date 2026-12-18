@@ -24,7 +24,7 @@ SHORT = {
 PAGE_CARDS, MIN_CARDS, DEFAULT_CARDS = 10, 20, 240     # a page is 10 cards (2 letters of 5 strips); a spread is 2 pages
 
 KEYS = {'schema', 'id', 'name', 'blurb', 'order', 'source', 'rank', 'cards', 'short', 'short_playlists', 'filler', 'seed', 'genre', 'genre_any', 'text',
-        'allow_genre', 'exclude_genre', 'exclude_artist', 'years', 'max_per_artist', 'split_cards', 'decade_cap'}
+        'allow_genre', 'exclude_genre', 'exclude_artist', 'years', 'max_per_artist', 'split_cards', 'decade_cap', 'deep_cuts'}
 
 
 def _names(v):
@@ -78,6 +78,8 @@ def normalize(raw, label='recipe'):
         problems.append('"years" must be [from, to], such as [1970, 1979]')
     cap = r.get('decade_cap')
     if cap is not None and not (isinstance(cap, (int, float)) and 0 < cap <= 1): problems.append('"decade_cap" must be above 0 and at most 1')
+    if r.get('deep_cuts') not in (None, True, False): problems.append('"deep_cuts" must be true or false')
+    if r.get('deep_cuts') and r['rank'] != 'popularity': warnings.append('"deep_cuts" only works with the popularity ranking and is ignored')
     mpa = r.get('max_per_artist')
     if mpa is not None and not (isinstance(mpa, int) and mpa >= 1): problems.append('"max_per_artist" must be a whole number from 1')
     fill = r.get('filler')
@@ -102,4 +104,4 @@ def describe(r):
              'rating': f'songs rated {s["min_rating"]} stars or more',
              'playlists': 'the playlist' + ('s ' if len(s['playlists']) != 1 else ' ') + ' and '.join(f'"{p}"' for p in s['playlists'])}.get(s['type'], s['type'])
     n = r['cards']
-    return f'{n} cards ({n * 2} songs, {n // PAGE_CARDS} pages) from {where}, chosen by {RANKS.get(r["rank"], r["rank"])}'
+    return f'{n} cards ({n * 2} songs, {n // PAGE_CARDS} pages) from {where}, chosen by {RANKS.get(r["rank"], r["rank"])}' + (', with a quarter deep cuts' if r.get('deep_cuts') and r['rank'] == 'popularity' else '')

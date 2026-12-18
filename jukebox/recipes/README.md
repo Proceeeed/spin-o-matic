@@ -33,6 +33,7 @@ Each `*.json` file is one deck. `tools/build_decks.py` turns it into `data/decks
 |---|---|
 | `max_per_artist` | Cards an artist may have: 3 by default, no limit for playlists. It only holds while there is a choice. Same-artist cards are kept at least 8 cards apart |
 | `decade_cap` | No decade may take more than this share of the deck (e.g. `0.2`) while there is a choice |
+| `deep_cuts` | `true`: a quarter of the deck goes to less-known songs by the artists on it, chosen by stars, ratings and plays (popularity ranking only) |
 | `split_cards` | Two artists' songs sharing a card. By default (`"auto"`) only when the deck would otherwise be short; `true` allows it freely, `false` never |
 
 **`short`:** `round` makes the deck smaller, to whole pages (never under 20 cards). `random` tops up with random songs. `playlists` tops up from

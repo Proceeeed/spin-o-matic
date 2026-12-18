@@ -481,6 +481,20 @@ def spread(cards):
         out.append(left.pop(next((i for i, c in enumerate(left) if not c['artists'] & near), 0)))
     return out
 
+DEEP_SHARE = 0.25
+
+def deep_cuts(main, songs, r, seed):
+    """Give a quarter of the deck to less-known songs by artists already on it, chosen by the library's own signals (stars, ratings, plays,
+    a high place on its album), in place of the lowest-ranked cards. An artist gets one deep cut."""
+    used, arts = {song_key(c[k]['Artist'], c[k]['Name']) for c in main for k in 'AB'}, set().union(*[c['artists'] for c in main]) if main else set()
+    less = [x for x in songs if J.artist_key(x[1]) in arts and song_key(x[1]['Artist'], x[1]['Name']) not in used and listens(x[1]) < max(MIN_LISTENS, 1)]
+    cards, _ = make_cards(less, lambda tid, t: own_signal(t) + 0.001 * rnd(seed, tid), split=False)
+    want = round(len(main) * DEEP_SHARE)
+    deep, _ = take(sorted(cards, key=lambda c: -c['score']), want, r, cap=1)
+    for c in deep: c['score'], c['deep'] = min(x['score'] for x in main) if main else 0, True       # placed among the deck, not ahead of it
+    print(f'  deep cuts: {len(deep)} of {want} cards')
+    return main[:len(main) - len(deep)] + deep
+
 def limits(r):
     """How many cards an artist may have. A playlist keeps every song; elsewhere no artist takes over."""
     return r.get('max_per_artist') or (None if r['source']['type'] == 'playlists' else 3)
@@ -513,6 +527,7 @@ def build(r):
         others = [x for x in pool({'allow_genre': r.get('allow_genre')}) if J.artist_key(x[1]) == J.artist_key(t) and J.norm(x[1]['Name']) != J.norm(t['Name'])]
         c = others and card(spare, max(others, key=lambda x: sc(*x)), sc, split=False)
         if c and in_years(c, r): main.append(c)
+    if r.get('deep_cuts') and r['rank'] == 'popularity': main = deep_cuts(main, songs, r, seed)
     for c in main: c['kind'] = 'main'
     print(f"  source: {len(songs)} songs usable of {len(T if only is None else only)}; {len(main)} cards ({sum(c['split'] for c in main)} two-artist)")
     if len(main) < total: main, total = fill_short(r, main, total, seed, sc)

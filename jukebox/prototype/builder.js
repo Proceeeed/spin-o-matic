@@ -104,7 +104,7 @@ const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false, shortHave = 0;      // a preview found too few cards: how many
 
 const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
-  exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, editing: false });
+  exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, deep: false, editing: false });
 
 async function newDeck(model) {
   m = model || freshModel(); step = 0; preview = null; forceShort = false;
@@ -116,7 +116,7 @@ async function newDeck(model) {
   }
   renderStep();
 }
-const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist', 'split_cards']);
+const HANDLED = new Set(['schema', 'id', 'name', 'blurb', 'source', 'rank', 'cards', 'short', 'short_playlists', 'seed', 'years', 'genre', 'genre_any', 'exclude_artist', 'max_per_artist', 'split_cards', 'deep_cuts']);
 function editDeck(d, asNew) {
   let r = d.recipe; const n = freshModel();
   n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
@@ -138,7 +138,7 @@ function editDeck(d, asNew) {
   }
   n.genre = words.join(', ');
   n.split = r.split_cards === false ? 'never' : r.split_cards === true ? 'always' : 'auto';
-  n.exclude = (r.exclude_artist || []).join(', '); n.maxArtist = r.max_per_artist || '';
+  n.exclude = (r.exclude_artist || []).join(', '); n.maxArtist = r.max_per_artist || ''; n.deep = !!r.deep_cuts;
   if (r.short) n.short = r.short; n.shortList = r.short_playlists || [];
   $('decksView').hidden = true; $('wizard').hidden = false; [...$('tabs').children].forEach((b) => b.classList.remove('on'));
   newDeck(n);
@@ -218,6 +218,8 @@ function stepRanking() {
     ${opt('rank', 'stars', m.rank === 'stars', 'My stars and ratings', `Starred first, then rated, then played${account}.`, '', !haveStars)}
     ${opt('rank', 'plays', m.rank === 'plays', 'Most played', `The songs you play the most${account}.`, '', !sources.played)}
     ${opt('rank', 'random', m.rank === 'random', 'A random draw', 'Any songs from the source, drawn by chance.')}
+    ${m.rank === 'popularity' ? `<p><label><input type="checkbox" data-f="deep" ${m.deep ? 'checked' : ''}> <b>Mix in deep cuts</b></label><br>
+      <small style="color:var(--dim)">A quarter of the deck goes to less-known songs by the artists on it, chosen by your stars, ratings and plays, and where you have none, by a high place on the album.</small></p>` : ''}
     ${m.srcType === 'playlists' ? '<div class="note">A playlist keeps all its songs; this only matters if the playlists hold more than fit on the deck.</div>' : ''}`;
 }
 /* 4. Size */
@@ -257,6 +259,7 @@ function recipe(forPreview) {
   const ex = m.exclude.split(/[,\n]+/).map((w) => w.trim()).filter(Boolean);
   if (ex.length) r.exclude_artist = ex;
   if (m.maxArtist) r.max_per_artist = +m.maxArtist;
+  if (m.deep && m.rank === 'popularity') r.deep_cuts = true;
   if (m.split === 'never') r.split_cards = false; else if (m.split === 'always') r.split_cards = true; else delete r.split_cards;
   if (needsShort()) { r.short = m.short; if (m.short === 'playlists') r.short_playlists = m.shortList; }
   if (m.seed != null) r.seed = m.seed;

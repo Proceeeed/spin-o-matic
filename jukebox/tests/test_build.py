@@ -69,6 +69,18 @@ class Building(unittest.TestCase):
         self.assertEqual((e.exception.have, e.exception.total), (25, 40))
         self.assertEqual(len(self.build(cards=40, short='round')[0]), 20)
 
+    def test_deep_cuts_take_a_quarter_from_the_artists_on_the_deck(self):
+        hits = [track(f'A{a}', n, plays=0) | {'L': 1000} for a in range(40) for n in range(2)]
+        gems = [track(f'A{a}', n, plays=40) | {'L': 0} for a in range(40) for n in range(5, 7)]
+        self.library(hits + gems)
+        with mock.patch.object(B, 'listens', lambda t: t['L']), mock.patch.object(B, 'MIN_LISTENS', 500):
+            recs, tracks = self.build(cards=20, max_per_artist=1, deep_cuts=True)
+        deep = [t for t in tracks.values() if ' tune 5' in t['title'] or ' tune 6' in t['title']]
+        self.assertEqual(len(deep), 10)
+        on = {r['artistA'] for r in recs}
+        self.assertTrue(all(t['artist'] in on for t in deep))
+        self.assertEqual(len(recs), 20)
+
     # ---- 86
     def eighty_six(self, code, **kw):
         recipe = {'schema': 2, 'id': 'x', 'name': 'X', 'seed': 1, 'cards': 20, **kw}

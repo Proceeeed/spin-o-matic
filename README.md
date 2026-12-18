@@ -144,7 +144,8 @@ anything you want to hear.
 
 Live songs, remixes and demos are not left out. When you own more than one version of a song, the studio version usually goes first.
 
-Decks ranked by popularity take the best-known songs first. Without any popularity data, songs rank by your stars, ratings and plays instead.
+Decks ranked by popularity take the best-known songs first. Tick **Mix in deep cuts** on a deck's ranking step and a quarter of it goes to
+less-known songs by the artists on it, chosen by your stars, ratings and plays. Without any popularity data, songs rank by your stars, ratings and plays instead.
 
 ## Settings
 The Settings tab of the builder page (behind the host PIN) holds the ListenBrainz token (add, test or remove it), the music folder and Navidrome
