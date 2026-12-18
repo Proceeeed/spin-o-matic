@@ -1,6 +1,6 @@
 # Spin-O-Matic in a container. Build:  docker build -t spin-o-matic .
 # Run it with docker-compose.yml (it mounts your music, Navidrome's database and the sound server).
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # mpv plays the songs (PipeWire and PulseAudio output included; the pipewire package brings the client settings mpv needs to reach the host's PipeWire); ffmpeg measures loudness. The jukebox itself is plain Python.
 RUN apt-get update \
