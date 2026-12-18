@@ -20,7 +20,7 @@ jobs:
           cd jukebox
           for t in tests/test_*.py; do python3 -I "$t"; done
       - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build for this machine and check that it starts
         uses: docker/build-push-action@v6
         with:
