@@ -1,0 +1,15 @@
+name: An idea
+description: Suggest something new
+labels: [idea]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to happen at the jukebox?
+      description: Describe it as a guest or host would see it.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?

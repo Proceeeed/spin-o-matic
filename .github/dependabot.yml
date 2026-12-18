@@ -1,0 +1,11 @@
+# Suggests updates, as pull requests, for the tools that build the image and for its base image.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly

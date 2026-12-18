@@ -6,13 +6,15 @@ on:
     tags: ['v*']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write          # the Release page
   packages: write
 jobs:
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # every tag and commit, for the release notes
       - name: Tests
         run: |
           cd jukebox
@@ -51,3 +53,17 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - name: Release page, with what changed since the version before
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+          {
+            echo "Docker image: \`ghcr.io/${GITHUB_REPOSITORY,,}:${tag#v}\` (also \`latest\`), for PCs and ARM boards."
+            echo
+            echo "## What changed"
+            git log --no-merges --format='- %s' ${prev:+"$prev.."}"$tag"
+          } > notes.md
+          gh release create "$tag" --title "$tag" --notes-file notes.md --verify-tag
