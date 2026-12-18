@@ -38,13 +38,13 @@ limit a feature. You see a few hundred songs, laid out on printed strips. You pi
    jukebox doesn't depend on them. The host can always see why a song is there and change it.
 7. **Hand-curate or let it choose.** A host can pick every song, or hand the work to a few simple rules. Both are
    first-class.
-8. **Fair to the ears.** Recordings differ in loudness, so volume leveling is an option the host can turn on. Very short
-   and very long tracks can be kept out.
+8. **Fair to the ears.** Recordings differ in loudness, so the jukebox levels the volume from song to song. Very short
+   and very long tracks should be easy to keep out.
 9. **Restocked, not static.** Decks are built from recipes on demand, using popularity, and new additions and play counts
    where they can be trusted. They can be rebuilt, in part or in whole, at any time. New records come in and the
    least-played go out, as on a real jukebox route.
 10. **Free.** It's free to use and the code is open source (GPL-3.0 or later). The title strips and the jukebox's visual design are my own
-    and carry their own license (CC BY-NC-ND). If it's useful to you, there's a donation link.
+    and carry their own license (CC BY-NC-ND).
 
 ## Decks are living, like a real jukebox's
 
@@ -57,9 +57,12 @@ the least, because the goal was to keep the jukebox earning money. Ours has no c
 important: the selection should stay fresh, and a record that nobody picks should make room for one you haven't heard in a
 while.
 
-Every prepackaged deck therefore has a **Rebuild** button. The host chooses how much to replace, from a little to all of it, with
-the least-played cards going first and the most-played optionally protected. Cards that stay keep their codes, so a favorite
-like B7 doesn't move. The songs playing and queued carry on untouched.
+Every deck therefore has a **Rebuild** button, which builds it again from its recipe. Smaller changes happen one card at a
+time: the host can 86 a song from the jukebox screen and a fresh one takes its place, and filler cards can be swapped for songs by
+similar artists while nobody is picking. The songs playing and queued carry on untouched.
+
+Still to come: a partial rebuild, where the host chooses how much to replace, the least-played cards go first, the most-played
+can be protected, and cards that stay keep their codes, so a favorite like B7 doesn't move.
 
 ## What the host brings
 
@@ -75,12 +78,12 @@ more you may want to pick songs by hand.
 | Idea | State |
 |---|---|
 | Wall-box look, strips, keypad, guest picks | Built and in daily use |
-| Decks from simple recipes, mixed across genres, repeat artists spread out | Built (10 recipes) |
-| Playback to a stereo through Navidrome | Built, on one machine |
-| A good first deck from a messy library, with a list of what was skipped | Planned |
-| Volume leveling | Built as a service setting; an admin-panel switch is planned |
-| Skip songs shorter than X or longer than Y | Fixed limits in the deck builder today; adjustable settings are planned |
-| Decks rebuilt from their recipe on demand, using new additions, play counts and popularity | Partly: today a command-line tool rebuilds them by hand and uses popularity only. A Rebuild button, new-arrival and play-count signals are planned |
-| Hand-curated decks, with an editor | Planned  |
+| Decks from simple recipes, mixed across genres, repeat artists spread out | Built: a deck builder page with six steps, two decks included and examples to start from |
+| Playback through Navidrome | Built: on the computer by the speakers, or on the jukebox screen's own speakers |
+| A good first deck from a messy library, with a list of what was skipped | Built: first-run setup, and the Library tab lists what decks leave out |
+| Volume leveling | Built, always on; an on/off switch is planned |
+| Skip songs shorter than X or longer than Y | Planned |
+| Decks rebuilt from their recipe on demand | Built: a Rebuild button, ranking by popularity or by your stars, ratings and plays, with optional deep cuts. New-arrival signals and a partial rebuild are planned |
+| Hand-curated decks | Partly: a deck can come from your Navidrome playlists. An editor for picking songs one by one is planned |
 | Other servers that speak the Subsonic API | Planned |
 | Streaming services such as Apple Music or Spotify | A pipe dream. Each has its own tagging, and we'd have to learn it |
