@@ -59,11 +59,12 @@ def replacement(d, index, side, on_deck):
     artist = J.artist_key(B.T[gone]) if gone in B.T else None
     busy = {J.artist_key(t) for i in range(len(d.deck['records'])) for t in d.songs(i)}
     genre = J.genre_key(d.deck['records'][index].get('genre'))
-    try: source = B.source_ids(r)
+    try: source = B.source_ids(r, prefer_saved=True)            # a deck by sound: the answer it was built from
     except SystemExit: source = set()                        # the playlist is gone: go on with the fill
     for rules, only, rank, filler in ((r, source, sc, False),
                                       (B.fill_rules(r) | r.get('filler', {}), None, B.score, True)):
         songs = [x for x in B.pool(rules, only=only) if B.song_key(x[1]['Artist'], x[1]['Name']) not in on_deck]
+        if only and r['source']['type'] in B.R.BY_SOUND: songs = B.closest(songs, only, B.sound_reach(r['cards']))
         if side and artist and stays in B.T:
             for tid, t in sorted((x for x in songs if J.artist_key(x[1]) == artist), key=lambda x: (rank(*x), not J.BAD.search(x[1]['Name'])), reverse=True):
                 pair = ((tid, t), (stays, B.T[stays]))

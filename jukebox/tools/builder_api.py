@@ -36,7 +36,7 @@ def sources():
             'rated': {str(k): rated.get(k, 0) for k in range(1, 6)},
             'imported_ratings': sum(1 for t in T.values() if t.get('RatingFrom') == 'imported'),
             'played': sum(1 for t in T.values() if t.get('Plays')),
-            'genres': genres, 'genres_all': genres_all, 'holiday': holiday, 'skip_pattern': J.config.skip_genres() or '',
+            'audiomuse': bool(B.audiomuse.settings()), 'genres': genres, 'genres_all': genres_all, 'holiday': holiday, 'skip_pattern': J.config.skip_genres() or '',
             'health': B.health()}
 
 

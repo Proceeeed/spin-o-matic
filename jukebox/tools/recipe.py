@@ -6,7 +6,8 @@ can), and a list of things that are ignored. describe(recipe) says in a sentence
 import json, re
 
 SCHEMA = 2
-SOURCES = ('library', 'playlists', 'starred', 'rating')
+SOURCES = ('library', 'playlists', 'starred', 'rating', 'mood', 'like')
+BY_SOUND = ('mood', 'like')                            # these are asked of AudioMuse (audiomuse.py)
 RANKS = {
     'popularity': 'ListenBrainz popularity (falls back to artist and title where a song has no MusicBrainz id)',
     'stars': 'your own stars, then ratings, then plays',
@@ -48,10 +49,20 @@ def normalize(raw, label='recipe'):
     src = r.get('source', {'type': 'library'})
     if not isinstance(src, dict): problems.append('"source" must look like {"type": "library"}'); src = {'type': 'library'}
     stype = src.get('type', 'library')
+    text, song = src.get('text'), src.get('song')
     src = {'type': stype, 'playlists': src.get('playlists', []), 'min_rating': src.get('min_rating', 0)}
+    if stype == 'mood':
+        src['text'] = ' '.join(text.split()) if isinstance(text, str) else ''
+        if not 0 < len(src['text']) <= 200: problems.append('a mood source needs "text": a few words about the sound, at most 200 letters')
+    if stype == 'like':
+        src['song'] = song
+        if song is not None and not (isinstance(song, dict) and all(isinstance(song.get(k), str) and song[k] for k in ('id', 'title', 'artist'))):
+            problems.append('"song" must look like {"id": "...", "title": "...", "artist": "..."}')
+        if bool(song) == bool(src['playlists']) or (src['playlists'] and not _names(src['playlists'])):
+            problems.append('a like source needs either "song": {...} or "playlists": ["Name", ...]')
     if stype not in SOURCES: problems.append(f'source type "{stype}" is not one of: {", ".join(SOURCES)}')
     if stype == 'playlists' and not _names(src['playlists']): problems.append('a playlists source needs "playlists": ["Name", ...]')
-    if stype != 'playlists' and src['playlists']: warnings.append(f'"playlists" is ignored for a {stype} source')
+    if stype not in ('playlists', 'like') and src['playlists']: warnings.append(f'"playlists" is ignored for a {stype} source')
     if stype == 'rating':
         if not isinstance(src['min_rating'], int) or isinstance(src['min_rating'], bool) or not 1 <= src['min_rating'] <= 5:
             problems.append('a rating source needs "min_rating" from 1 to 5')
@@ -100,8 +111,10 @@ def load(path):
 def describe(r):
     """One plain sentence about the deck this recipe makes."""
     s = r['source']
+    lists = 'the playlist' + ('s ' if len(s['playlists']) != 1 else ' ') + ' and '.join(f'"{p}"' for p in s['playlists'])
     where = {'library': 'the whole library', 'starred': 'your starred songs',
              'rating': f'songs rated {s["min_rating"]} stars or more',
-             'playlists': 'the playlist' + ('s ' if len(s['playlists']) != 1 else ' ') + ' and '.join(f'"{p}"' for p in s['playlists'])}.get(s['type'], s['type'])
+             'playlists': lists, 'mood': f'songs that sound like "{s.get("text")}"',
+             'like': 'songs that sound like ' + (f'"{s["song"]["title"]}" by {s["song"]["artist"]}' if s.get('song') else lists)}.get(s['type'], s['type'])
     n = r['cards']
     return f'{n} cards ({n * 2} songs, {n // PAGE_CARDS} pages) from {where}, chosen by {RANKS.get(r["rank"], r["rank"])}' + (', with a quarter deep cuts' if r.get('deep_cuts') and r['rank'] == 'popularity' else '')

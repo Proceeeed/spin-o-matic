@@ -39,6 +39,7 @@ input[type=text], input[type=number], input[type=password], input[type=url], sel
 .opt.off > label { cursor: default; }
 .opt input { margin-top: 5px; width: 20px; height: 20px; } .opt b { display: block; } .opt small { color: var(--dim); }
 .opt .extra { margin: 10px 0 0 38px; } .pick { display: block; padding: 6px 0; cursor: pointer; } .pick input { width: 18px; height: 18px; vertical-align: -3px; margin-right: 8px; }
+.song { display: block; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; } .song b { display: inline; }
 .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; } .row label { min-width: 150px; color: var(--dim); }
 .note { padding: 10px 14px; border-left: 3px solid var(--amber); background: #261c13; margin: 12px 0; color: var(--text); }
 a[target="_blank"] { color: var(--amber); }

@@ -16,7 +16,7 @@ JUKE = os.path.abspath(os.path.join(HERE, '..'))
 TOOLS = os.path.join(JUKE, 'tools')
 sys.path.insert(0, TOOLS)
 import config
-import finder, measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb
+import finder, measure_loudness, recipe as R, blocklist, sources, write_back, similar, sidedb, audiomuse
 
 TOKEN_LIFE, MAX_TRIES, LOCK_SECONDS, LOCK_MOST = 8 * 3600, 5, 60, 3600
 ID_OK = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -76,7 +76,7 @@ SERVER_KEYS = ('SUBSONIC_URL', 'SUBSONIC_USER', 'SUBSONIC_PASSWORD')
 
 def fixed_outside():
     """Settings given as environment variables (a container's compose file, a service unit) win over the saved file, so the page cannot change them."""
-    return [k for k in ('MUSIC_PATH', 'NAVIDROME_DB', 'LISTENBRAINZ_TOKEN', *SERVER_KEYS) if os.environ.get(k)]
+    return [k for k in ('MUSIC_PATH', 'NAVIDROME_DB', 'LISTENBRAINZ_TOKEN', *SERVER_KEYS, *audiomuse.KEYS) if os.environ.get(k)]
 
 
 def leveling():
@@ -266,7 +266,7 @@ class Host:
         return 200, {'ok': True, 'token_set': bool(config.env('LISTENBRAINZ_TOKEN')), 'music_path': config.env('MUSIC_PATH'), 'navidrome_db': config.navidrome_db(),
                      'accounts': (out or {}).get('accounts', []), 'account': config.navidrome_user() or '',
                      'fixed': fixed_outside(), 'server': self._server_view(),
-                     'write_back': write_back.enabled(), 'similar': similar.enabled()}
+                     'write_back': write_back.enabled(), 'similar': similar.enabled(), 'audiomuse': self._audiomuse_view()}
 
     # ---- similar-artist matches -----------------------------------------------------------------------------------------
     def set_similar(self, on):
@@ -285,6 +285,35 @@ class Host:
             o, n = json.loads(old), json.loads(new)['record']
             out.append({'id': i, 'ts': ts, 'deck': deck, 'was': f"{o['artistA']}: {o['titleA']}", 'now': f"{n['artistA']}: {n['titleA']}", 'undone': bool(undone)})
         return 200, {'ok': True, 'swaps': out}
+
+    # ---- AudioMuse: decks by sound ---------------------------------------------------------------------------------------
+    def _audiomuse_view(self):
+        """The address and user, never the password."""
+        got = audiomuse.settings()
+        return {'url': got[0], 'user': got[1]} if got else None
+
+    def set_audiomuse(self, url, user, password, save=True):
+        """Use an AudioMuse server, or with an empty address stop using it. An empty password means the saved one, for the same address and user."""
+        if set(audiomuse.KEYS) & set(fixed_outside()): return 409, {'ok': False, 'msg': 'AudioMuse is set outside the jukebox (environment variables), so change it there.'}
+        url, user, password = str(url or '').strip().rstrip('/'), str(user or '').strip(), str(password or '')
+        if not url:
+            write_settings({'audiomuse': {}})
+            return 200, {'ok': True, 'msg': 'Removed. Decks already built by sound stay as they are.'}
+        saved = audiomuse.settings()
+        if not password and saved and saved[:2] == (url, user): password = saved[2]
+        try: audiomuse.AudioMuse(url, user, password, timeout=30).check()
+        except audiomuse.AudioMuseError as e: return 400, {'ok': False, 'msg': str(e)}
+        if not save: return 200, {'ok': True, 'msg': 'AudioMuse answers.'}
+        write_settings({'audiomuse': {'url': url, 'user': user, 'password': password}})
+        return 200, {'ok': True, 'msg': 'Saved. A new deck can now start from a mood, or from a song or playlist to sound like.'}
+
+    def find_songs(self, words):
+        """Songs to choose one from, for "Sounds like"."""
+        got = audiomuse.settings()
+        if not got: return 409, {'ok': False, 'msg': 'AudioMuse is not set up.'}
+        if len(words.strip()) < 3: return 200, {'ok': True, 'songs': []}
+        try: return 200, {'ok': True, 'songs': audiomuse.AudioMuse(*got, timeout=20).find(words.strip()[:200])[:12]}
+        except audiomuse.AudioMuseError as e: return 502, {'ok': False, 'msg': str(e)}
 
     # ---- the music server (Subsonic API) ------------------------------------------------------------------------------
     def _server_view(self):

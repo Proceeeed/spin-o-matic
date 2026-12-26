@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 import jukelib as J
 import sidedb
 import similar
+import audiomuse
 import recipe as R
 
 ROOT = os.path.join(HERE, '..')
@@ -366,15 +367,40 @@ def scorer(mode, seed):
     if mode == 'random': return lambda tid, t: rnd(seed, tid)
     return score
 
-def source_ids(r):
-    """The set of song ids a source allows, or None for the whole library. Stops with a plain message if the source is empty."""
+def source_ids(r, prefer_saved=False):
+    """The set of song ids a source allows, or None for the whole library. Stops with a plain message if the source is empty.
+    A source that goes by sound gives {song id: its place, 0 the closest match} instead: see closest()."""
     s = r['source']
+    if s['type'] in R.BY_SOUND: return sound_ids(r, prefer_saved)
     if s['type'] == 'playlists': return playlist_ids(s['playlists'], r)
     if s['type'] == 'starred': ids, what = {i for i, t in T.items() if t.get('Starred')}, 'starred songs'
     elif s['type'] == 'rating': ids, what = {i for i, t in T.items() if t.get('Rating', 0) >= s['min_rating']}, f"songs rated {s['min_rating']} stars or more"
     else: return None
     if not ids: sys.exit(f"{r['name']}: no {what} were found for this account. " + ' '.join(J.NOTES))
     return ids
+
+def sound_ids(r, prefer_saved=False):
+    """Every song AudioMuse gave for a mood, or for songs to sound like, with its place."""
+    s, seeds = r['source'], []
+    if s.get('song'):
+        want = song_key(s['song']['artist'], s['song']['title'])
+        now = s['song']['id'] if s['song']['id'] in T else next((i for i, t in T.items() if song_key(t['Artist'], t['Name']) == want), None)
+        if not now: sys.exit(f"{r['name']}: \"{s['song']['title']}\" is no longer in the library.")
+        seeds = [now]
+    elif s['type'] == 'like': seeds = audiomuse.speak_for(playlist_ids(s['playlists'], r))
+    if s['type'] == 'like' and not seeds: sys.exit(f"{r['name']}: there are no songs in {' or '.join(s['playlists'])} to go by.")
+    try: got = audiomuse.ranked(s, seeds, keep=not PREVIEW, prefer_saved=prefer_saved)
+    except audiomuse.AudioMuseError as e: sys.exit(f"{r['name']}: {e}")
+    if s.get('song'): got = seeds + [i for i in got if i != seeds[0]]           # the song itself belongs on its deck
+    return {i: place for place, i in enumerate(got)}
+
+SOUND_FEWEST, SOUND_PER_CARD, SOUND_MOST = 400, 8, 0.25
+def sound_reach(cards): return max(SOUND_FEWEST, cards * SOUND_PER_CARD)
+
+def closest(songs, places, n):
+    """The n of these songs that match the sound best. AudioMuse places nearly the whole library, so a deck takes only the near end,
+    counted after the recipe's filters: a mood within one genre is the nearest songs of that genre."""
+    return sorted(songs, key=lambda x: places[x[0]])[:n]
 
 def playlist_ids(names, r):
     lists = J.navidrome_playlists(DB)
@@ -508,18 +534,25 @@ def build(r):
     total = r['cards']
     seed = EXTRA['seed'] = r['seed'] if r['seed'] is not None else random.randrange(1, 10 ** 6)
     sc, only, why = scorer(r['rank'], seed), source_ids(r), collections.Counter()
-    songs = pool(r, only=only, why=why)
+    songs = found = pool(r, only=only, why=why)
+    by_sound = r['source']['type'] in R.BY_SOUND
+    reach, most = sound_reach(total), max(sound_reach(total), int(len(T) * SOUND_MOST))
+    if by_sound: songs = closest(found, only, reach)
     if only is not None:
         gone = len(only) - sum(1 for i in only if i in T)
         if gone: why['song no longer in the library'] += gone
     if LOOKUP and not QUICK and r['rank'] == 'popularity': lookup_missing(songs, r.get('split_cards') is True)     # popularity ranks the deck: look up the artists the cache does not know
     mode, cap = r.get('split_cards', 'auto'), limits(r)              # two-artist (split) cards: auto = only to fill a deck that would otherwise be short
-    def choose(split):
+    def choose(split, strict=False):
         cards, spare = make_cards(songs, sc, split)
         cards.sort(key=lambda c: (c['split'] and mode == 'auto', -c['score']))
         main, left = take(cards, total, r, cap, decades=r.get('decade_cap') and round(total * r['decade_cap']))
-        if len(main) < total: main += [c for c in left if in_years(c, r)][:total - len(main)]      # the artist limit, too, only matters when there is a choice
+        if len(main) < total and not strict: main += [c for c in left if in_years(c, r)][:total - len(main)]      # the artist limit, too, only matters when there is a choice
         return main, spare
+    while by_sound and len(songs) < min(len(found), most) and len(choose(mode is True, strict=True)[0]) < total:
+        reach *= 2                                                   # too few to choose from: listen a little further out
+        songs = closest(found, only, min(reach, most))
+    if len(songs) < len(found): why['not close enough to the sound'] += len(found) - len(songs)
     main, spare = choose(mode is True)
     if mode == 'auto' and len(main) < total: main, spare = choose(True)
     if spare and len(main) < total:                                  # an odd song out still gets on, beside another song by its artist

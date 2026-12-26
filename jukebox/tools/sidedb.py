@@ -13,6 +13,7 @@ create table if not exists plays (ts integer, event text, deck text, code text, 
 create index if not exists plays_song on plays (song_id);
 create table if not exists similar (mbid text primary key, ts integer, value text);
 create table if not exists swaps (id integer primary key, ts integer, deck text, idx integer, old text, tracks text, new text, undone integer);
+create table if not exists sounds (key text primary key, ts real, value text);
 """
 
 

@@ -155,11 +155,18 @@ the compose file, so the page shows them but cannot change them.
 ## Building your own decks
 Open `builder.html` on the jukebox, or press `111` and tap "Decks and settings". It asks for the host PIN, which setup asked you to choose
 (it is `"host_pin"` in `jukebox/personal/settings.json`; with no PIN the builder stays off). Pick where the songs come from (the whole
-library, playlists, starred or rated songs), narrow them down by years, genre or artist, choose how the best are picked, choose the size, look
+library, playlists, starred or rated songs, or [a mood](#decks-by-sound)), narrow them down by years, genre or artist, choose how the best are picked, choose the size, look
 at a preview of the strips, then install. A deck is always whole pages: at least two pages (40 songs), so guests always see a full spread. If
 the songs you ask for are too few, the builder asks what to do: add other playlists, fill with random or similar songs, or make a smaller deck.
 The page has no encryption of its own, so keep the jukebox on your home network. Choose a PIN of 6 or more characters if you can. Wrong
 guesses pause the sign-in for longer each time, up to an hour; restarting the jukebox clears the pause.
+
+### Decks by sound
+If you run [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) on the same music server and it has analysed your library, give its address, user and password on the
+Settings tab. A new deck can then start from **Describe a mood** ("upbeat party songs to dance to") or **Sounds like** (a song, or your playlists).
+Years, genres, ranking and size work as for any deck. It hears energy and feel better than style, so for a jazz deck tick the genre too. New
+music has to be analysed by AudioMuse before it can turn up: give it a nightly scan. The jukebox only asks it for songs, and never changes anything in it. It is off until you
+give an address.
 
 ### Similar-artist matches
 When a deck runs short, it is topped up with "filler". Turn on **Improve filler with similar-artist matches** on the Settings page and filler
@@ -196,7 +203,7 @@ Then rebuild the deck, and use its preview to see the years.
 
 ## What it sends out
 Artist and song names or MusicBrainz identifiers are sent to MusicBrainz and ListenBrainz to look up release years and, if you gave a token,
-popularity. With similar-artist matches on, ListenBrainz is also asked about artist ids. A music server you sign in to hears from it too, and gets your plays only if you turned that on. Nothing else
+popularity. With similar-artist matches on, ListenBrainz is also asked about artist ids. A music server you sign in to hears from it too, and gets your plays only if you turned that on. An AudioMuse server you connect gets the moods you type and the ids of songs to match. Nothing else
 leaves your computer. Your music files are never changed or uploaded.
 
 ## Where it is going

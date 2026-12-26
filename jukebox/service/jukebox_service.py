@@ -844,6 +844,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif p == '/api/host/config': code, obj = HOST.settings_view()
             elif p == '/api/host/swaps': code, obj = HOST.swaps()
             elif p == '/api/host/find': code, obj = HOST.find()
+            elif p == '/api/host/songs': code, obj = HOST.find_songs(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('q', [''])[0])
             elif p == '/api/host/browse': code, obj = HOST.browse(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('path', [''])[0])
             else: return self.send_error(404)
             return self.send_json(obj, code)
@@ -867,6 +868,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif not self.host_ok(): return
             elif p == '/api/host/settings': code, obj = HOST.set_skip(bool(body['keep_christmas_off'])) if 'keep_christmas_off' in body else HOST.set_genre(body['genre'], bool(body.get('keep_off'))) if 'genre' in body else HOST.set_account(body.get('navidrome_user', ''))
             elif p == '/api/host/server': code, obj = HOST.set_server(body.get('url', ''), body.get('user', ''), body.get('password', ''), save=not body.get('test'), music_path=body.get('music_path', ''))
+            elif p == '/api/host/audiomuse': code, obj = HOST.set_audiomuse(body.get('url', ''), body.get('user', ''), body.get('password', ''), save=not body.get('test'))
             elif p == '/api/host/similar': code, obj = HOST.set_similar(bool(body.get('on')))
             elif p == '/api/host/undo-swap':
                 ok, msg = JB.undo_swap(body.get('id')) if JB else (False, 'The jukebox is not playing yet.')

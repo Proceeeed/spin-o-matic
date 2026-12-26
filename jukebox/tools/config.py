@@ -8,6 +8,7 @@ Shared defaults live in the code and in recipes/. Anything particular to one own
                             {"not_music_genres": "spoken|sound effect|..."}  genres that are not music, kept off the same way
                             {"hidden_genres": ["Talk"]}    more genres the host keeps off (the Library tab)
                             {"allowed_genres": ["Comedy"]}  genres of those two kinds the host let back on (the Library tab)
+                            {"audiomuse": {"url", "user", "password"}}  an AudioMuse-AI server, for decks by sound (the Settings page)
                             {"host_pin": "1234"}           the PIN for the deck builder (host) page; with none set the builder stays off
   personal/year_fixes.json  [[artist, title, year], ...]   first-release years the lookups get wrong
   personal/recipes/*.json   your own decks; one with the same file name as a shared recipe replaces it

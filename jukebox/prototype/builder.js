@@ -103,7 +103,7 @@ $('decksView').addEventListener('click', async (e) => {
 const STEPS = ['Source', 'Filters', 'Ranking', 'Size', 'Preview', 'Install'];
 let m = null, step = 0, sources = null, preview = null, forceShort = false, shortHave = 0;      // a preview found too few cards: how many
 
-const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
+const freshModel = () => ({ id: '', name: '', blurb: '', srcType: 'library', mood: '', likeKind: 'song', likeSong: null, likeLists: [], playlists: [], minRating: 5, yearFrom: '', yearTo: '', genre: '', genrePick: [], genreAll: false, holiday: false, split: 'auto',
   exclude: '', maxArtist: '', rank: 'popularity', pages: 24, short: 'round', shortList: [], seed: null, lookup: false, deep: false, editing: false });
 
 async function newDeck(model) {
@@ -122,7 +122,8 @@ function editDeck(d, asNew) {
   n.extra = Object.fromEntries(Object.entries(r).filter(([k]) => !HANDLED.has(k)));          // settings this page has no field for stay as they were
   Object.assign(n, { id: asNew ? '' : r.id, name: asNew ? r.name.replace(/\s*\(example\)$/i, '') : r.name, blurb: r.blurb || '', editing: !asNew, rank: r.rank || 'popularity', pages: (r.cards || 240) / 10, seed: r.seed == null ? null : r.seed });
   const s = r.source || { type: 'library' };
-  n.srcType = s.type || 'library'; n.playlists = s.playlists || []; n.minRating = s.min_rating || 5;
+  n.srcType = s.type || 'library'; n.playlists = s.type === 'playlists' ? s.playlists || [] : [];
+  n.mood = s.text || ''; n.likeSong = s.song || null; n.likeLists = s.type === 'like' ? s.playlists || [] : []; n.likeKind = n.likeLists.length ? 'playlists' : 'song'; n.minRating = s.min_rating || 5;
   if (r.years) { n.yearFrom = r.years[0]; n.yearTo = r.years[1]; }
   const unesc = (x) => x.replace(/\\(.)/g, '$1'), known = new Set((sources && sources.genres_all || []).map((g) => g.name)), words = [];
   for (const key of ['genre', 'genre_any']) {
@@ -159,8 +160,9 @@ const opt = (field, value, on, title, text, extra, off) => `<div class="opt${on 
   <span><b>${title}</b><small>${text}</small></span></label>${extra ? `<div class="extra">${extra}</div>` : ''}</div>`;
 const total = (list) => list.reduce((a, b) => a + b, 0);
 const ratedAtLeast = (n) => total([1, 2, 3, 4, 5].filter((k) => k >= n).map((k) => sources.rated[k] || 0));
+const BY_SOUND = ['mood', 'like'];
 function sourceSongs() {
-  if (m.srcType === 'library') return Infinity;
+  if (['library', ...BY_SOUND].includes(m.srcType)) return Infinity;             // by sound: the preview finds out
   if (m.srcType === 'playlists') return total(sources.playlists.filter((p) => m.playlists.includes(p.name)).map((p) => p.songs));
   return m.srcType === 'starred' ? sources.starred : ratedAtLeast(m.minRating);
 }
@@ -178,7 +180,29 @@ function stepSource() {
     ${opt('srcType', 'library', m.srcType === 'library', 'The whole library', `${fmt(sources.songs)} songs. The jukebox picks the best of them.`)}
     ${opt('srcType', 'playlists', m.srcType === 'playlists', 'Playlists', 'Every song of the playlists you tick goes on the deck, shuffled.', m.srcType === 'playlists' ? lists : '')}
     ${opt('srcType', 'starred', m.srcType === 'starred', 'Starred songs', `${fmt(st)} starred${st ? '' : ': none yet for this account'}.`, '', st === 0)}
-    ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}`;
+    ${opt('srcType', 'rating', m.srcType === 'rating', 'Rated songs', 'Songs you gave a rating.', m.srcType === 'rating' ? rate : '', ratedAtLeast(1) === 0)}${soundSources()}`;
+}
+/* Two more ways in, for a host who runs AudioMuse (Settings tab). A deck made that way still shows them if it was since removed. */
+function soundSources() {
+  if (!sources.audiomuse && !BY_SOUND.includes(m.srcType)) return '';
+  const moodBox = `<input type="text" data-f="mood" value="${esc(m.mood)}" maxlength="200" aria-label="The mood" placeholder="upbeat party songs to dance to" style="width:100%">
+    <small>English works best. It hears energy and feel better than style: for jazz or country, tick the genre in the next step too.</small>`;
+  const lists = sources.playlists.map((p) => `<label class="pick"><input type="checkbox" data-f="likeList" value="${esc(p.name)}" ${m.likeLists.includes(p.name) ? 'checked' : ''}> <b>${esc(p.name)}</b> <small>${p.songs} songs</small></label>`).join('') || '<small>There are no playlists yet.</small>';
+  const likeBox = `<div class="row"><select data-f="likeKind" aria-label="Sounds like"><option value="song" ${m.likeKind === 'song' ? 'selected' : ''}>A song</option><option value="playlists" ${m.likeKind === 'playlists' ? 'selected' : ''}>My playlists</option></select></div>
+    ${m.likeKind === 'playlists' ? `${lists}<small>Songs from all over the library that sound like these. The playlist's own songs may be on the deck too.</small>`
+      : `${m.likeSong ? `<p><b>${esc(m.likeSong.title)}</b> by ${esc(m.likeSong.artist)}</p>` : ''}<input type="text" data-f="likeFind" aria-label="Find a song" placeholder="${m.likeSong ? 'Find another song' : 'Find a song: title, artist or both'}" style="width:100%"><div id="likeList"></div>`}`;
+  return `${opt('srcType', 'mood', m.srcType === 'mood', 'Describe a mood', 'Say how it should sound, and AudioMuse finds the songs that do.', m.srcType === 'mood' ? moodBox : '')}
+    ${opt('srcType', 'like', m.srcType === 'like', 'Sounds like', 'Songs that sound like one you pick, or like your playlists.', m.srcType === 'like' ? likeBox : '')}`;
+}
+let findTimer, findTurn = 0;
+function findSongs(words) {
+  clearTimeout(findTimer); const mine = ++findTurn;
+  findTimer = setTimeout(async () => {
+    const { data } = words.trim().length < 3 ? { data: { ok: true, songs: [] } } : await host('songs?q=' + encodeURIComponent(words)), box = $('likeList');
+    if (mine !== findTurn || !box) return;
+    box.innerHTML = !data.ok ? `<small>${esc(data.msg || 'Could not search.')}</small>` : data.songs.length ? data.songs.map((s) => `<button type="button" class="song" data-act="likeSong" data-id="${esc(s.id)}" data-title="${esc(s.title)}" data-artist="${esc(s.artist)}"><b>${esc(s.title)}</b> <small>${esc(s.artist)} · ${esc(s.album)}</small></button>`).join('')
+      : words.trim().length < 3 ? '' : '<small>No song found.</small>';
+  }, 350);
 }
 const popText = (p) => !p.mode ? '' :
   p.mode === 'none' ? 'No popularity data yet, so decks rank songs by what this library knows: your stars, ratings and plays, how much of each artist you own, and a song\'s place on its album. A free ListenBrainz token, with a rebuild, adds what the world listens to.'
@@ -244,7 +268,8 @@ function stepPreview() { return '<h2>Preview</h2><p id="pvStatus">Building a pre
 let pvToken = 0, pvFrame = null, pvReady = false, pvDeck = null;
 function recipe(forPreview) {
   const r = { ...(m.extra || {}), schema: 2, id: forPreview ? 'preview' : (m.id || slug(m.name)), name: forPreview ? (m.name.trim() || 'Preview') : m.name.trim(), blurb: m.blurb.trim(), rank: m.rank, cards: cards() };
-  r.source = m.srcType === 'playlists' ? { type: 'playlists', playlists: m.playlists } : m.srcType === 'rating' ? { type: 'rating', min_rating: m.minRating } : { type: m.srcType };
+  r.source = m.srcType === 'playlists' ? { type: 'playlists', playlists: m.playlists } : m.srcType === 'rating' ? { type: 'rating', min_rating: m.minRating } : m.srcType === 'mood' ? { type: 'mood', text: m.mood.trim() }
+    : m.srcType === 'like' ? { type: 'like', ...(m.likeKind === 'playlists' ? { playlists: m.likeLists } : { song: m.likeSong }) } : { type: m.srcType };
   if (m.yearFrom !== '' || m.yearTo !== '') r.years = [+m.yearFrom || 1900, +m.yearTo || 2100];
   const esc2 = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), words = m.genre.split(/[,;]+/).map((w) => w.trim()).filter(Boolean);
   const firstSet = new Set((sources.genres || []).map((g) => g.name)), first = m.genrePick.filter((x) => firstSet.has(x)), other = m.genrePick.filter((x) => !firstSet.has(x));
@@ -311,6 +336,8 @@ function stepInstall() {
 function problemHere() {
   if (step === 0) {
     if (m.srcType === 'playlists' && !m.playlists.length) return 'Tick at least one playlist.';
+    if (m.srcType === 'mood' && !m.mood.trim()) return 'Describe the mood first.';
+    if (m.srcType === 'like' && (m.likeKind === 'song' ? !m.likeSong : !m.likeLists.length)) return m.likeKind === 'song' ? 'Find a song and tap it.' : 'Tick at least one playlist.';
     if (m.srcType === 'starred' && !sources.starred) return 'No songs are starred yet.';
     if (m.srcType === 'rating' && !ratedAtLeast(m.minRating)) return 'No songs have that rating.';
   }
@@ -341,20 +368,22 @@ function field(e) {
     if (v && i < 0) m.genrePick.push(t.value); if (!v && i >= 0) m.genrePick.splice(i, 1);
     m.seed = null; forceShort = false; $('gpCount').textContent = genreCountText(); return;
   }
-  if (f === 'playlist' || f === 'shortList') {
-    const list = f === 'playlist' ? m.playlists : m.shortList, i = list.indexOf(t.value);
+  if (f === 'likeFind') { if (e.type === 'input') findSongs(v); return; }
+  if (f === 'playlist' || f === 'shortList' || f === 'likeList') {
+    const list = f === 'playlist' ? m.playlists : f === 'likeList' ? m.likeLists : m.shortList, i = list.indexOf(t.value);
     if (v && i < 0) list.push(t.value); if (!v && i >= 0) list.splice(i, 1);
   } else if (f === 'minRating') m.minRating = +v;
   else if (f === 'srcType') { m.srcType = v; if (v === 'starred' || v === 'rating') m.rank = 'stars'; m.seed = null; }
   else if (f === 'lookup') m.lookup = v === 'yes';
   else m[f] = v;
-  if (f === 'rank' || f === 'srcType' || f === 'playlist') { forceShort = false; m.seed = null; }
+  if (['rank', 'srcType', 'playlist', 'mood', 'likeKind', 'likeList'].includes(f)) { forceShort = false; m.seed = null; }
   if (e.type === 'change' && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT')) { const y = $('panel').scrollTop; renderStep(); $('panel').scrollTop = y; }
 }
 $('panel').addEventListener('input', field); $('panel').addEventListener('change', field);
 $('panel').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   if (b.dataset.act === 'pages-' || b.dataset.act === 'pages+') { m.pages = Math.max(2, Math.min(24, m.pages + (b.dataset.act === 'pages+' ? 1 : -1))); forceShort = false; renderStep(); }
+  else if (b.dataset.act === 'likeSong') { m.likeSong = { id: b.dataset.id, title: b.dataset.title, artist: b.dataset.artist }; m.seed = null; forceShort = false; renderStep(); }
   else if (b.dataset.act === 'reshuffle') { m.seed = null; renderStep(); }
   else if (b.dataset.act === 'install') {
     if (!m.name.trim()) { $('installMsg').textContent = 'Give the deck a name first.'; return; }
@@ -506,6 +535,14 @@ async function showSettings(note) {
     <p><label><input type="checkbox" id="stSimilar" ${c.similar ? 'checked' : ''}> Improve filler with similar-artist matches</label></p>
     <p><small style="color:var(--dim)">Filler is what tops up a deck that runs short. With this on, the jukebox asks ListenBrainz which artists go with yours, sending only their public MusicBrainz ids (no account or token needed), and swaps filler cards for songs by those artists when nothing is queued. The Library tab lists each swap, with undo. Decks built before this need one rebuild.</small></p>
     <p class="msg" id="mSimilar" role="status"></p>
+    <h3>AudioMuse</h3>
+    <p>If you run <a href="https://github.com/NeptuneHub/AudioMuse-AI" target="_blank" rel="noopener">AudioMuse-AI</a> on the same music server, a deck can start from a mood you describe, or from a song or playlist to sound like.
+      ${c.audiomuse ? '<b>Connected.</b> The password is never shown again.' : 'It is off until you give its address.'} The jukebox only asks it for songs.</p>
+    ${c.fixed.some((k) => k.startsWith('AUDIOMUSE_')) ? outside : `${field('stAm', 'AudioMuse address', 'url', (c.audiomuse || {}).url, 'placeholder="http://localhost:8000"')}
+      ${field('stAmUser', 'User', 'text', (c.audiomuse || {}).user)}
+      ${field('stAmPass', 'Password', 'password', '', `placeholder="${c.audiomuse ? 'saved' : ''}"`)}
+      <p><button class="btn go" data-st="muse">Save</button> <button class="btn" data-st="musetest">Test</button> ${c.audiomuse ? '<button class="btn warn" data-st="museremove">Remove</button>' : ''}</p>`}
+    <p class="msg" id="mMuse" role="status"></p>
     <h3>Host PIN</h3>
     ${field('stPinNow', 'Present PIN', 'password', '', 'inputmode="numeric"')}
     ${field('stPinNew', 'New PIN', 'password', '', 'inputmode="numeric" placeholder="6 or more is safest"')}
@@ -531,6 +568,15 @@ async function showSettings(note) {
         const { data } = await host('server', off ? { url: '' } : { url: $('stSrv').value, user: $('stSrvUser').value, password: $('stSrvPass').value, test: act === 'servertest' });
         if (data.ok && act !== 'servertest') { sources = null; return showSettings(['mServer', data.msg]); }
         say('mServer', data);
+      }
+    } else if (act.startsWith('muse')) {
+      const off = act === 'museremove';
+      if (!off && !$('stAm').value.trim()) $('mMuse').textContent = 'Give the address first.';
+      else {
+        $('mMuse').textContent = 'Checking…';
+        const { data } = await host('audiomuse', off ? { url: '' } : { url: $('stAm').value, user: $('stAmUser').value, password: $('stAmPass').value, test: act === 'musetest' });
+        if (data.ok && act !== 'musetest') { sources = null; return showSettings(['mMuse', data.msg]); }
+        say('mMuse', data);
       }
     } else if (act === 'paths') {
       const { data } = await host('paths', { music_path: $('stMusic').value, navidrome_db: $('stDb').value });

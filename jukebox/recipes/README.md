@@ -10,11 +10,16 @@ Each `*.json` file is one deck. `tools/build_decks.py` turns it into `data/decks
 |---|---|
 | `schema` | `2` |
 | `id`, `name`, `blurb`, `order` | File name, the title and one-liner shown in the window, and its position in the list |
-| `source` | `{"type": "library"}` (default), `{"type": "playlists", "playlists": ["Name"]}`, `{"type": "starred"}` or `{"type": "rating", "min_rating": 4}` |
+| `source` | `{"type": "library"}` (default), `{"type": "playlists", "playlists": ["Name"]}`, `{"type": "starred"}`, `{"type": "rating", "min_rating": 4}`, or by sound (below) |
 | `rank` | `popularity` (default: ListenBrainz), `stars` (stars, then ratings, then plays), `plays` or `random` |
 | `cards` | Cards in the deck: a multiple of 10 (one page), at least 20 (one spread, 40 songs), at most 240 (480 songs). Default 240 |
 | `short` | What to do when the source has too few songs (below). Default `ask` |
 | `seed` | A whole number, so `random` and playlist shuffles can be repeated |
+
+**By sound.** With an AudioMuse-AI server set up on the Settings tab, `{"type": "mood", "text": "upbeat party songs"}` takes the songs that sound
+like the words, `{"type": "like", "song": {"id": "...", "title": "...", "artist": "..."}}` those that sound like a song, and
+`{"type": "like", "playlists": ["Name"]}` those that sound like a playlist (12 of its songs speak for it). The filters come first, then the closest matches are kept (8 songs for
+every card, at least 400, more when they do not fill the deck), and `rank` picks among those.
 
 **Filters.** They apply to every source, and to what tops a deck up.
 
